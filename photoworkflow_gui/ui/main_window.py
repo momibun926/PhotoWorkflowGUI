@@ -44,6 +44,7 @@ from photoworkflow_gui.core.workflow import (
     with_overrides,
 )
 from photoworkflow_gui.ui import theme
+from photoworkflow_gui.ui.folder_flow import FlowValues, FolderFlowDialog, frame_dir_name
 from photoworkflow_gui.ui.fields import CheckField, ChoiceField, FolderField, TextField
 from photoworkflow_gui.ui.log_panel import ERROR, INFO, WARNING, DetailLogDialog, LogPanel
 from photoworkflow_gui.ui.preset_dialogs import PresetsDialog, SaveDialog
@@ -185,8 +186,8 @@ class MainWindow(QMainWindow):
         self.save_button.clicked.connect(lambda: self.save_preset())
         self.save_as_button.clicked.connect(lambda: self.save_preset_as())
         self.presets_button.clicked.connect(lambda: self.manage_presets())
-        self.flow_button.setEnabled(False)
-        self.flow_button.setToolTip(NOT_YET)
+        self.flow_button.setToolTip("今の設定で、写真がどのフォルダからどこへ行くかを図で見る（説明用）")
+        self.flow_button.clicked.connect(lambda: self.show_folder_flow())
         for b in (self.save_button, self.save_as_button, self.presets_button, self.flow_button):
             box.addWidget(b)
         self.log_button = QPushButton("ログを開く")
@@ -504,6 +505,47 @@ class MainWindow(QMainWindow):
         self._fill_preset_combo()
 
     # ------------------------------------------------------------------
+    # フォルダの流れ（説明用）
+    # ------------------------------------------------------------------
+    def flow_values(self) -> FlowValues:
+        """今の欄の値から、フォルダの流れの図に出すフォルダを集める。"""
+        values = self.current_values()
+
+        def get(card: str, key: str, default: Any = "") -> Any:
+            value = values.get(card, {}).get(key)
+            return default if value is None or value == "" else value
+
+        targets = []
+        labels = dict((key, label) for label, key in self._copy_target_fields())
+        for key, label in labels.items():
+            name = label.replace("JPEGバックアップ", "バックアップ").replace("（", " ").replace("）", "").strip()
+            targets.append((name, str(get("copy", key))))
+        flame = get("frame", "external_tools.flame_config")
+        return FlowValues(
+            gpx_source=str(get("gpx_import", "gpx_import.source_dir")),
+            from_camera=str(get("copy", "directories.from_camera")),
+            base=str(get("copy", "directories.base")),
+            to_note=str(get("copy", "directories.to_note")),
+            targets=targets,
+            trash_sources=bool(get("copy", "copy.trash_sources", True)),
+            frame_source=str(get("frame", "directories.to_note")),
+            frame_dir_name=frame_dir_name(str(self.config.resolve_path(flame))) if flame and self.config else "",
+            exif_source=str(get("exif_export", "directories.to_note")),
+        )
+
+    @Slot()
+    def show_folder_flow(self) -> Optional[FolderFlowDialog]:
+        """フォルダの流れを開く。メイン画面と並べて見られるように、閉じるまで操作をふさがない。"""
+        if self.config is None:
+            return None
+        name = self.current_preset.name if self.current_preset else CONFIG_ITEM
+        dialog = FolderFlowDialog(self.flow_values(), name, self)
+        dialog.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose)
+        dialog.show()
+        self._flow_dialog = dialog
+        return dialog
+
+    # ------------------------------------------------------------------
     # まとめ欄（実行しなくても数えられるもの）
     # ------------------------------------------------------------------
     def refresh_summaries(self) -> None:
@@ -740,6 +782,7 @@ class MainWindow(QMainWindow):
         self.save_button.setEnabled(has_config and not running and self.has_unsaved_changes())
         self.save_as_button.setEnabled(has_config and not running)
         self.presets_button.setEnabled(has_config and not running)
+        self.flow_button.setEnabled(has_config)
         next_marked = False
         for key, card in self.cards.items():
             if self.config is None:
