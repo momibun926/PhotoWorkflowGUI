@@ -14,6 +14,8 @@ venv/
 config.json
 # GPX取り込みの記録（個人の環境ごとに作られる）
 gpx_import_history.json
+# 保存した設定（個人の環境ごとに作られる）
+presets/
 
 # 処理の出力（テストなどで作られた場合）
 exif_data/

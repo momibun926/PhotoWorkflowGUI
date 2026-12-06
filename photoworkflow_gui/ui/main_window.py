@@ -29,6 +29,7 @@ from PySide6.QtWidgets import (
 
 from photoworkflow_gui import __version__
 from photoworkflow_gui.core.config_manager import APP_DIR, ConfigManager
+from photoworkflow_gui.core.presets import PRESETS_DIR_NAME, Preset, PresetError, PresetStore, filtered_values
 from photoworkflow_gui.core.steps import STEPS, StepInfo, step_by_key
 from photoworkflow_gui.core.workflow import (
     EXIF_TSV_NAME,
@@ -45,6 +46,7 @@ from photoworkflow_gui.core.workflow import (
 from photoworkflow_gui.ui import theme
 from photoworkflow_gui.ui.fields import CheckField, ChoiceField, FolderField, TextField
 from photoworkflow_gui.ui.log_panel import ERROR, INFO, WARNING, DetailLogDialog, LogPanel
+from photoworkflow_gui.ui.preset_dialogs import PresetsDialog, SaveDialog
 from photoworkflow_gui.ui.runner import SignalSink, StepRunner
 from photoworkflow_gui.ui.step_card import StepCard
 
@@ -52,6 +54,8 @@ logger = logging.getLogger(__name__)
 
 _ANSI_RE = re.compile(r"\033\[[0-9;]*m")
 NOT_YET = "次の段階で作ります"
+#: 設定の選択肢の先頭（保存した設定を使わず、config.json の値をそのまま使う）
+CONFIG_ITEM = "config.json の値"
 
 
 def _n(value: Any) -> str:
@@ -94,6 +98,8 @@ class MainWindow(QMainWindow):
 
         self.config: Optional[ConfigManager] = None
         self.config_error: Optional[str] = None
+        self.store: Optional[PresetStore] = None
+        self.current_preset: Optional[Preset] = None
         self.cards: Dict[str, StepCard] = {}
         self._running_key: Optional[str] = None
         self._map_written = 0
@@ -164,6 +170,7 @@ class MainWindow(QMainWindow):
         self.preset_combo = QComboBox()
         self.preset_combo.setMinimumWidth(230)
         self.preset_combo.setAccessibleName("設定")
+        self.preset_combo.activated.connect(self._on_preset_chosen)
         box.addWidget(self.preset_combo)
         self.unsaved_badge = QLabel("変更あり・未保存")
         self.unsaved_badge.setObjectName("unsavedBadge")
@@ -175,9 +182,12 @@ class MainWindow(QMainWindow):
         self.save_as_button = QPushButton("名前を付けて保存…")
         self.presets_button = QPushButton("設定の管理…")
         self.flow_button = QPushButton("フォルダの流れ")
+        self.save_button.clicked.connect(lambda: self.save_preset())
+        self.save_as_button.clicked.connect(lambda: self.save_preset_as())
+        self.presets_button.clicked.connect(lambda: self.manage_presets())
+        self.flow_button.setEnabled(False)
+        self.flow_button.setToolTip(NOT_YET)
         for b in (self.save_button, self.save_as_button, self.presets_button, self.flow_button):
-            b.setEnabled(False)
-            b.setToolTip(NOT_YET)
             box.addWidget(b)
         self.log_button = QPushButton("ログを開く")
         self.log_button.clicked.connect(self.show_detail_log)
@@ -213,6 +223,7 @@ class MainWindow(QMainWindow):
         while self.cards_box.count():
             item = self.cards_box.takeAt(0)
             if item.widget() is not None:
+                item.widget().hide()  # 消えるまでの間、古いカードが残って見えないように
                 item.widget().deleteLater()
         self.cards = {}
         builders = {
@@ -229,11 +240,18 @@ class MainWindow(QMainWindow):
             card.fields_changed.connect(self._on_fields_changed)
             self.cards[step.key] = card
             self.cards_box.addWidget(card)
-        if self.config is not None:
-            values = {f.key: config_value(self.config, f.key)
-                      for c in self.cards.values() for f in c.fields if f.key}
-            for card in self.cards.values():
-                card.load_fields(values)
+        self._load_saved_values()
+
+    def _load_saved_values(self) -> None:
+        """カードの欄に「保存した値」を入れる。config.json の値に、選んでいる設定の値を重ねる。"""
+        if self.config is None:
+            return
+        preset_values = self.current_preset.values if self.current_preset else {}
+        for key, card in self.cards.items():
+            values = {f.key: config_value(self.config, f.key) for f in card.fields if f.key}
+            values.update(preset_values.get(key, {}))
+            card.load_fields(values)
+        self._on_fields_changed()
 
     def _card_gpx_import(self, step: StepInfo) -> StepCard:
         card = StepCard(step)
@@ -374,12 +392,116 @@ class MainWindow(QMainWindow):
             self.config_error = str(e)
             self.log_panel.add(f"[エラー] {e}", ERROR)
             logger.warning("設定読み込みエラー: %s", e, extra={"shown_on_screen": True})
-        self.preset_combo.clear()
-        self.preset_combo.addItem(self.config.config_path.name if self.config else "（設定なし）")
+        self.store = PresetStore(Path(self.config.config_path).parent / PRESETS_DIR_NAME) if self.config else None
+        self.current_preset = self.store.startup() if self.store else None
+        if self.current_preset is not None:
+            self.log_panel.add(f"起動時に使う設定「{self.current_preset.name}」を使います")
+        self._fill_preset_combo()
         self._build_cards()
         self.refresh_summaries()
         self._update_controls()
         return self.config is not None
+
+    # ------------------------------------------------------------------
+    # 保存した設定
+    # ------------------------------------------------------------------
+    def _fill_preset_combo(self) -> None:
+        self.preset_combo.clear()
+        if self.config is None:
+            self.preset_combo.addItem("（設定なし）", None)
+            return
+        self.preset_combo.addItem(CONFIG_ITEM, None)
+        for preset in self.store.list() if self.store else []:
+            self.preset_combo.addItem(preset.name, preset.name)
+        current = self.current_preset.name if self.current_preset else None
+        self.preset_combo.setCurrentIndex(max(self.preset_combo.findData(current), 0))
+
+    def current_values(self) -> Dict[str, Dict[str, Any]]:
+        """今の欄の値（カード → 設定のキー → 値）。"""
+        return {key: card.overrides() for key, card in self.cards.items()}
+
+    def has_unsaved_changes(self) -> bool:
+        return any(c.has_changes() for c in self.cards.values())
+
+    @Slot(int)
+    def _on_preset_chosen(self, index: int) -> None:
+        self.select_preset(self.preset_combo.itemData(index))
+
+    def select_preset(self, name: Optional[str], ask: bool = True) -> bool:
+        """設定を切り替える（None なら config.json の値）。変更中なら、捨ててよいか聞く。"""
+        if self.runner.is_running() or self.store is None:
+            self._fill_preset_combo()
+            return False
+        if ask and self.has_unsaved_changes():
+            answer = QMessageBox.question(self, "設定の切り替え", "保存していない変更があります。捨てて切り替えますか？")
+            if answer != QMessageBox.StandardButton.Yes:
+                self._fill_preset_combo()
+                return False
+        self.current_preset = self.store.find(name) if name else None
+        self._fill_preset_combo()
+        self._load_saved_values()
+        self.log_panel.add(f"設定を「{self.current_preset.name if self.current_preset else CONFIG_ITEM}」に切り替えました")
+        self.refresh_summaries()
+        return True
+
+    @Slot()
+    def save_preset(self) -> bool:
+        """今の設定に上書き保存する。config.json の値を使っているときは、名前を付けて保存。"""
+        if self.current_preset is None:
+            return self.save_preset_as()
+        preset = self.current_preset
+        preset.values = filtered_values(self.current_values(), preset.include)
+        return self._store_preset(preset)
+
+    @Slot()
+    def save_preset_as(self, dialog: Optional[SaveDialog] = None) -> bool:
+        """名前を付けて保存する。dialog を渡すとそれを使う（テスト用）。"""
+        if self.store is None:
+            return False
+        cur = self.current_preset
+        if dialog is None:
+            dialog = SaveDialog([p.name for p in self.store.list()], name=cur.name if cur else "",
+                                memo=cur.memo if cur else "", include=cur.include if cur else None,
+                                startup=cur.startup if cur else False, parent=self)
+            if dialog.exec() != SaveDialog.DialogCode.Accepted:
+                return False
+        preset = Preset(name=dialog.name(), memo=dialog.memo(), include=dialog.include(), startup=dialog.startup(),
+                        values=filtered_values(self.current_values(), dialog.include()))
+        return self._store_preset(preset)
+
+    def _store_preset(self, preset: Preset) -> bool:
+        try:
+            self.current_preset = self.store.save(preset)
+        except (PresetError, OSError) as e:
+            QMessageBox.warning(self, "保存", f"設定を保存できませんでした: {e}")
+            return False
+        self.log_panel.add(f"設定「{preset.name}」を保存しました（{preset.path}）")
+        self._fill_preset_combo()
+        self._load_saved_values()
+        return True
+
+    @Slot()
+    def manage_presets(self) -> None:
+        if self.store is None:
+            return
+        dialog = PresetsDialog(self.store, self.current_preset.name if self.current_preset else None, self)
+        dialog.changed.connect(self._on_presets_changed)
+        dialog.exec()
+
+    @Slot(str, str)
+    def _on_presets_changed(self, old: str, new: str) -> None:
+        if self.current_preset is not None and old == self.current_preset.name:
+            # 使っている設定の名前を変えた・削除した
+            found = self.store.find(new) if new else None
+            if found is None:
+                self.log_panel.add(f"使っていた設定「{old}」を削除したので、{CONFIG_ITEM}に戻しました", WARNING)
+                self.current_preset = None
+                self._load_saved_values()
+            else:
+                self.current_preset = found
+        elif self.current_preset is not None:
+            self.current_preset = self.store.find(self.current_preset.name) or self.current_preset
+        self._fill_preset_combo()
 
     # ------------------------------------------------------------------
     # まとめ欄（実行しなくても数えられるもの）
@@ -606,13 +728,18 @@ class MainWindow(QMainWindow):
     # ------------------------------------------------------------------
     @Slot()
     def _on_fields_changed(self) -> None:
-        self.unsaved_badge.setVisible(any(c.has_changes() for c in self.cards.values()))
+        self.unsaved_badge.setVisible(self.has_unsaved_changes())
         self._update_controls()
 
     def _update_controls(self) -> None:
         running = self.runner.is_running()
         self.open_config_action.setEnabled(not running)
         self.reload_action.setEnabled(not running)
+        has_config = self.config is not None
+        self.preset_combo.setEnabled(has_config and not running)
+        self.save_button.setEnabled(has_config and not running and self.has_unsaved_changes())
+        self.save_as_button.setEnabled(has_config and not running)
+        self.presets_button.setEnabled(has_config and not running)
         next_marked = False
         for key, card in self.cards.items():
             if self.config is None:
