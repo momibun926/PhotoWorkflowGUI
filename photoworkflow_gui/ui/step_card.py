@@ -57,6 +57,8 @@ class StepCard(QFrame):
         # 見出しの行（いつも見える）: 開閉・番号・名前・ひとこと・状態・実行ボタン
         header = QWidget()
         header.setObjectName("cardHeader")
+        header.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
+        self.header = header
         self.toggle_button = QToolButton()
         self.toggle_button.setObjectName("cardToggle")
         self.toggle_button.setAutoRaise(True)
@@ -153,6 +155,10 @@ class StepCard(QFrame):
             return
         self.expanded = expanded
         self.body.setVisible(expanded)
+        # 開いているときは見出しの下の角を丸めない（スタイルで使う）
+        self.header.setProperty("expanded", expanded)
+        self.header.style().unpolish(self.header)
+        self.header.style().polish(self.header)
         self.toggle_button.setArrowType(Qt.ArrowType.DownArrow if expanded else Qt.ArrowType.RightArrow)
         self.toggle_button.setToolTip("たたむ" if expanded else "開いて入力欄を表示")
         self._update_summary()
