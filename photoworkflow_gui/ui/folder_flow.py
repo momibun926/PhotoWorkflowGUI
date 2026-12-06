@@ -27,12 +27,12 @@ from PySide6.QtWidgets import (
 from photoworkflow_gui.ui import theme
 
 #: 箱の種類（背景, 枠, 枠の太さ, 点線か）
-OUTSIDE = ("#f3f4f6", "#9ca3af", 1, True)    # 外から入ってくる
-CHANGED = ("#eff4ff", "#1d4ed8", 2, False)   # 写真が変更される・次の元になる
-NORMAL = ("#ffffff", "#c7ccd4", 1, False)
-LIGHT = ("#f9fafb", "#c7ccd4", 1, False)
+OUTSIDE = (theme.P["SIDE"], theme.P["NUMBER"], 1, True)          # 外から入ってくる
+CHANGED = (theme.P["ACCENT_SOFT"], theme.P["ACCENT"], 2, False)  # 写真が変更される・次の元になる
+NORMAL = (theme.P["CARD"], theme.P["FIELD_LINE"], 1, False)
+LIGHT = (theme.P["SIDE"], theme.P["FIELD_LINE"], 1, False)
 
-ARROW = QColor("#6b7280")
+ARROW = QColor(theme.P["SUBTLE"])
 MONO = "Consolas, 'BIZ UDGothic', monospace"
 
 
@@ -76,7 +76,7 @@ class _Box:
     title: str
     path: str = ""
     extra: str = ""
-    extra_color: str = "#4b5563"
+    extra_color: str = theme.P["MUTE"]
 
 
 class FlowCanvas(QWidget):
@@ -95,7 +95,7 @@ class FlowCanvas(QWidget):
         self._layout()
 
     # ---- 配置 ----
-    def _box(self, x, y, w, h, style, title, path="", extra="", extra_color="#4b5563") -> _Box:
+    def _box(self, x, y, w, h, style, title, path="", extra="", extra_color=theme.P["MUTE"]) -> _Box:
         box = _Box(QRectF(x, y, w, h), style, title, path, extra, extra_color)
         self.boxes.append(box)
         return box
@@ -115,7 +115,7 @@ class FlowCanvas(QWidget):
         cam = self._box(a, 176, self.WIDTH_A, 88, OUTSIDE, "カメラ・SDカード", "", "JPEG と RAW")
         # 中: 取り込み元
         src = self._box(b, 40, self.WIDTH_B, 240, CHANGED, "取り込み元 from_camera", v.from_camera,
-                        "② ③ 位置情報をこのフォルダの写真に書き込む", "#1d4ed8")
+                        "② ③ 位置情報をこのフォルダの写真に書き込む", theme.P["ACCENT_TEXT"])
         self._arrow([(gpx.rect.right(), gpx.rect.center().y()), (b, gpx.rect.center().y())])
         self._label(gpx.rect.right() + 4, gpx.rect.center().y() - 24, b - gpx.rect.right() - 8, "① GPX をコピー")
         self._arrow([(cam.rect.right(), cam.rect.center().y()), (b, cam.rect.center().y())], dashed=True)
@@ -240,7 +240,7 @@ class FlowCanvas(QWidget):
         option.setWrapMode(QTextOption.WrapMode.WrapAtWordBoundaryOrAnywhere)
         doc.setDefaultTextOption(option)
         doc.setDocumentMargin(0)
-        doc.setHtml("".join(parts))
+        doc.setHtml(f"<div style=\"color:{theme.INK.name()}\">{''.join(parts)}</div>")
         doc.setTextWidth(box.rect.width() - 28)
         top = box.rect.top() + max((box.rect.height() - doc.size().height()) / 2, 6)
         p.save()

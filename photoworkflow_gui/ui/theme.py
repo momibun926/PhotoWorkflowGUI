@@ -1,6 +1,6 @@
 """画面の色と共通のスタイル。
 
-配色は PALETTES に名前を付けて並べ、環境変数 PHOTOWORKFLOW_THEME で選ぶ（既定は classic）。
+配色は PALETTES に名前を付けて並べ、環境変数 PHOTOWORKFLOW_THEME で選ぶ（既定は dark）。
 状態は 完了=緑・要確認=黄・未実行=灰・失敗=赤 のバッジで出す。
 """
 
@@ -61,6 +61,7 @@ PALETTES = {
         BADGE_IDLE=("#c3c8d2", "#2a2f3a"), BADGE_RUNNING=("#bcd0ff", "#1f2b44"),
         BADGE_DONE=("#86efac", "#14301f"), BADGE_FAILED=("#fca5a5", "#3b1717"),
         BAR_DONE="#22c55e", BAR_FAILED="#ef4444", BAR_TRACK="#2b303b",
+        ACCENT_TEXT="#8fb0ff", LOG_VIEW_WARN="#fbbf24", LOG_VIEW_OK="#4ade80",
     ),
     # D: あたたかいグレーとテラコッタ（写真のプリントのような温かみ）
     "terracotta": dict(
@@ -77,10 +78,15 @@ PALETTES = {
     ),
 }
 
-THEME_NAME = os.environ.get("PHOTOWORKFLOW_THEME", "classic")
+DEFAULT_THEME = "dark"
+THEME_NAME = os.environ.get("PHOTOWORKFLOW_THEME", DEFAULT_THEME)
 if THEME_NAME not in PALETTES:
-    THEME_NAME = "classic"
-P = PALETTES[THEME_NAME]
+    THEME_NAME = DEFAULT_THEME
+P = dict(PALETTES[THEME_NAME])
+# 明るい配色では、差し色の文字は差し色そのもの。ダークでは読みやすい明るめの色を別に決めている
+P.setdefault("ACCENT_TEXT", P["ACCENT"])
+P.setdefault("LOG_VIEW_WARN", "#b06000")   # 詳しいログ（地の色が CARD）の警告
+P.setdefault("LOG_VIEW_OK", "#1e7e34")
 
 INK = QColor(P["INK"])
 MUTE = QColor(P["MUTE"])
@@ -94,6 +100,7 @@ SIDE = QColor(P["SIDE"])
 BLUE = QColor(P["ACCENT"])  # 操作の色（名前は classic の青のまま）
 BLUE_DARK = QColor(P["ACCENT_DARK"])
 BLUE_SOFT = QColor(P["ACCENT_SOFT"])
+ACCENT_TEXT = QColor(P["ACCENT_TEXT"])
 RED = QColor(P["RED"])
 CHANGED_BG = QColor(P["CHANGED_BG"])
 CHANGED_LINE = QColor(P["CHANGED_LINE"])
@@ -151,6 +158,13 @@ QScrollBar::add-line, QScrollBar::sub-line, QScrollBar::add-page, QScrollBar::su
     background: none;
     width: 0;
     height: 0;
+}}
+QDialog, QMessageBox, QInputDialog {{
+    background: {CARD.name()};
+}}
+QCheckBox::indicator, QRadioButton::indicator {{
+    width: 14px;
+    height: 14px;
 }}
 QMainWindow, QWidget#central {{
     background: {BG.name()};
@@ -304,7 +318,7 @@ QPushButton#runButton:hover {{
 }}
 QPushButton#runButton[ghost="true"] {{
     background: {CARD.name()};
-    color: {BLUE.name()};
+    color: {ACCENT_TEXT.name()};
     border: 1.5px solid {BLUE.name()};
 }}
 QPushButton#runButton:disabled {{
@@ -315,7 +329,7 @@ QPushButton#runButton:disabled {{
 QPushButton#linkButton {{
     border: none;
     background: transparent;
-    color: {BLUE.name()};
+    color: {ACCENT_TEXT.name()};
     font-family: Inter, "Segoe UI", sans-serif;
     font-size: 14px;
     font-weight: 700;

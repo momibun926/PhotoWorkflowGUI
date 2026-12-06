@@ -9,6 +9,7 @@ from PySide6.QtGui import QImage, QPixmap
 from PySide6.QtWidgets import QDialog, QFrame, QHBoxLayout, QLabel, QVBoxLayout, QWidget
 
 from photoworkflow_gui.core.exiftool_client import ExifToolClient
+from photoworkflow_gui.ui import theme
 from photoworkflow_gui.ui.manual_gps.workers import apply_orientation, target_extensions
 
 EXIF_TAGS = ["Model", "LensID", "LensModel", "ExposureTime", "FNumber",
@@ -63,7 +64,7 @@ class PreviewDialog(QDialog):
             for line in res.strip().split("\n"):
                 if ":" in line:
                     key, val = line.split(":", 1)
-                    rows.append(f"<b style='color:#5f6368;'>{key.strip()}</b><br>{format_technical_terms(val.strip())}")
+                    rows.append(f"<b style='color:{theme.MUTE.name()};'>{key.strip()}</b><br>{format_technical_terms(val.strip())}")
             self.exif_label.setText("<br><br>".join(rows) or "EXIF 情報が見つかりませんでした。")
         except Exception as e:  # noqa: BLE001
             self.exif_label.setText(f"EXIF 取得エラー: {e}")

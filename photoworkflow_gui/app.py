@@ -67,6 +67,10 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     app = QApplication(argv)
     app.setApplicationName(APP_NAME)
     app.setWindowIcon(app_icon())
+    from photoworkflow_gui.ui import theme
+
+    app.setStyle("Fusion")  # Windows の標準の見た目だと、ダークの配色が一部に効かないため
+    app.setStyleSheet(theme.STYLESHEET)
     app.setApplicationVersion(__version__)
 
     window = MainWindow(config_path=args.config, load_config=False)

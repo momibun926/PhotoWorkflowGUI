@@ -1,6 +1,7 @@
 """console.set_sink() で、表示が画面側（sink）へ流れることの確認。"""
 
 from photoworkflow_gui.core import console
+from photoworkflow_gui.ui import theme
 from photoworkflow_gui.ui.log_view import ansi_to_html
 
 
@@ -46,4 +47,4 @@ def test_terminal_output_unchanged_without_sink(capsys):
 
 def test_ansi_to_html_colors():
     html = ansi_to_html("\033[31m -> [エラー] x\033[0m")
-    assert "color:#b91c1c" in html and "[エラー]" in html and "\033" not in html
+    assert f"color:{theme.RED.name()}" in html and "[エラー]" in html and "\033" not in html

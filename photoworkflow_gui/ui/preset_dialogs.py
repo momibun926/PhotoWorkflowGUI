@@ -26,12 +26,12 @@ from photoworkflow_gui.ui import theme
 DIALOG_STYLE = theme.STYLESHEET + f"""
 QDialog {{ background: {theme.CARD.name()}; }}
 QLabel#dialogTitle {{ font-size: 20px; font-weight: 700; }}
-QLabel#overwriteNote {{ color: #92400e; background: #fef3c7; border-radius: 6px; padding: 8px 12px; }}
+QLabel#overwriteNote {{ color: {theme.P['WARN_FG']}; background: {theme.P['WARN_BG']}; border-radius: 6px; padding: 8px 12px; }}
 QFrame#presetRow {{ border-bottom: 1px solid {theme.BG.name()}; }}
 QFrame#presetRow[current="true"] {{ background: {theme.BLUE_SOFT.name()}; }}
-QFrame#presetList {{ border: 1px solid #e3e6ea; border-radius: 8px; }}
+QFrame#presetList {{ border: 1px solid {theme.LINE.name()}; border-radius: 8px; }}
 QPushButton#dangerButton {{ color: {theme.RED.name()}; }}
-QGroupBox {{ border: 1px solid #e3e6ea; border-radius: 8px; margin-top: 10px; padding: 10px 14px; }}
+QGroupBox {{ border: 1px solid {theme.LINE.name()}; border-radius: 8px; margin-top: 10px; padding: 10px 14px; }}
 QGroupBox::title {{ subcontrol-origin: margin; left: 10px; padding: 0 4px; color: {theme.MUTE.name()}; }}
 """
 
@@ -182,8 +182,8 @@ class PresetsDialog(QDialog):
         row.setObjectName("presetRow")
         row.setProperty("current", preset.name == self.current)
         name = QLabel(f"<b style='font-size:15px'>{_esc(preset.name)}</b>"
-                      + ("　<span style='font-size:12px;color:#1d4ed8'>使用中</span>" if preset.name == self.current else "")
-                      + ("　<span style='font-size:12px;color:#166534'>起動時に使う</span>" if preset.startup else ""))
+                      + (f"　<span style='font-size:12px;color:{theme.ACCENT_TEXT.name()}'>使用中</span>" if preset.name == self.current else "")
+                      + (f"　<span style='font-size:12px;color:{theme.BADGES['done'][0]}'>起動時に使う</span>" if preset.startup else ""))
         sub = QLabel(" ・ ".join(x for x in (preset.memo, preset.saved_label()) if x))
         sub.setProperty("class", "hint")
         texts = QVBoxLayout()
