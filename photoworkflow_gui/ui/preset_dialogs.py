@@ -23,19 +23,6 @@ from PySide6.QtWidgets import (
 from photoworkflow_gui.core.presets import CATEGORIES, Preset, PresetError, PresetStore
 from photoworkflow_gui.ui import theme
 
-DIALOG_STYLE = theme.STYLESHEET + f"""
-QDialog {{ background: {theme.CARD.name()}; }}
-QLabel#dialogTitle {{ font-size: 20px; font-weight: 700; }}
-QLabel#overwriteNote {{ color: {theme.P['WARN_FG']}; background: {theme.P['WARN_BG']}; border-radius: 6px; padding: 8px 12px; }}
-QFrame#presetRow {{ border-bottom: 1px solid {theme.BG.name()}; }}
-QFrame#presetRow[current="true"] {{ background: {theme.BLUE_SOFT.name()}; }}
-QFrame#presetList {{ border: 1px solid {theme.LINE.name()}; border-radius: 8px; }}
-QPushButton#dangerButton {{ color: {theme.RED.name()}; }}
-QGroupBox {{ border: 1px solid {theme.LINE.name()}; border-radius: 8px; margin-top: 10px; padding: 10px 14px; }}
-QGroupBox::title {{ subcontrol-origin: margin; left: 10px; padding: 0 4px; color: {theme.MUTE.name()}; }}
-"""
-
-
 class SaveDialog(QDialog):
     """今の設定に名前を付けて保存する。"""
 
@@ -44,7 +31,6 @@ class SaveDialog(QDialog):
                  parent: Optional[QWidget] = None) -> None:
         super().__init__(parent)
         self.setWindowTitle("名前を付けて保存")
-        self.setStyleSheet(DIALOG_STYLE)
         self.setMinimumWidth(540)
         self.existing = set(existing)
 
@@ -127,7 +113,6 @@ class PresetsDialog(QDialog):
         self.store = store
         self.current = current
         self.setWindowTitle("設定の管理")
-        self.setStyleSheet(DIALOG_STYLE)
         self.setMinimumWidth(720)
 
         title = QLabel("設定の管理")
@@ -181,9 +166,12 @@ class PresetsDialog(QDialog):
         row = QFrame()
         row.setObjectName("presetRow")
         row.setProperty("current", preset.name == self.current)
-        name = QLabel(f"<b style='font-size:15px'>{_esc(preset.name)}</b>"
-                      + (f"　<span style='font-size:12px;color:{theme.ACCENT_TEXT.name()}'>使用中</span>" if preset.name == self.current else "")
-                      + (f"　<span style='font-size:12px;color:{theme.BADGES['done'][0]}'>起動時に使う</span>" if preset.startup else ""))
+        text = f"<b style='font-size:15px'>{_esc(preset.name)}</b>"
+        if preset.name == self.current:
+            text += _tag("使用中", theme.ACCENT_TEXT.name())
+        if preset.startup:
+            text += _tag("起動時に使う", theme.BADGES["done"][0])
+        name = QLabel(text)
         sub = QLabel(" ・ ".join(x for x in (preset.memo, preset.saved_label()) if x))
         sub.setProperty("class", "hint")
         texts = QVBoxLayout()
@@ -223,11 +211,12 @@ class PresetsDialog(QDialog):
 
     def _rename(self, preset: Preset) -> None:
         new, ok = QInputDialog.getText(self, "名前を変更", "新しい名前", text=preset.name)
-        if ok and new.strip() and new.strip() != preset.name:
-            if self._run(lambda: self.store.rename(preset.name, new), preset.name, new.strip()):
-                if self.current == preset.name:
-                    self.current = new.strip()
-                    self.refresh()
+        new = new.strip()
+        if not ok or not new or new == preset.name:
+            return
+        if self._run(lambda: self.store.rename(preset.name, new), preset.name, new) and self.current == preset.name:
+            self.current = new
+            self.refresh()
 
     def _delete(self, preset: Preset) -> None:
         answer = QMessageBox.question(self, "削除", f"「{preset.name}」を削除しますか？")
@@ -238,6 +227,11 @@ class PresetsDialog(QDialog):
         path, _ = QFileDialog.getOpenFileName(self, "設定ファイルを読み込む", "", "設定ファイル (*.json)")
         if path:
             self._run(lambda: self.store.import_file(Path(path)))
+
+
+def _tag(text: str, color: str) -> str:
+    """設定の名前の後ろに付ける小さな印（使用中・起動時に使う）。"""
+    return f"　<span style='font-size:12px;color:{color}'>{text}</span>"
 
 
 def _esc(text: str) -> str:

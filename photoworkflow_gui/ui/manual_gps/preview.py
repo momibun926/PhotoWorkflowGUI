@@ -64,7 +64,8 @@ class PreviewDialog(QDialog):
             for line in res.strip().split("\n"):
                 if ":" in line:
                     key, val = line.split(":", 1)
-                    rows.append(f"<b style='color:{theme.MUTE.name()};'>{key.strip()}</b><br>{format_technical_terms(val.strip())}")
+                    rows.append(f"<b style='color:{theme.MUTE.name()};'>{key.strip()}</b><br>"
+                                f"{format_technical_terms(val.strip())}")
             self.exif_label.setText("<br><br>".join(rows) or "EXIF 情報が見つかりませんでした。")
         except Exception as e:  # noqa: BLE001
             self.exif_label.setText(f"EXIF 取得エラー: {e}")

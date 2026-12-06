@@ -10,10 +10,9 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any, Dict, Optional
 
-from PySide6.QtCore import QObject, Qt, QThread, QTimer, QUrl, Signal, Slot
-from PySide6.QtGui import QAction, QCloseEvent, QDesktopServices, QKeySequence
+from PySide6.QtCore import Qt, QTimer, Slot
+from PySide6.QtGui import QAction, QCloseEvent, QKeySequence
 from PySide6.QtWidgets import (
-    QButtonGroup,
     QComboBox,
     QFileDialog,
     QHBoxLayout,
@@ -21,7 +20,6 @@ from PySide6.QtWidgets import (
     QMainWindow,
     QMessageBox,
     QPushButton,
-    QRadioButton,
     QScrollArea,
     QSplitter,
     QVBoxLayout,
@@ -29,8 +27,11 @@ from PySide6.QtWidgets import (
 )
 
 from photoworkflow_gui import __version__
-from photoworkflow_gui.core.config_manager import APP_DIR, ConfigManager
-from photoworkflow_gui.core.presets import PRESETS_DIR_NAME, Preset, PresetError, PresetStore, filtered_values
+from photoworkflow_gui.core.config_manager import ConfigManager
+from photoworkflow_gui.core.presets import (
+    Preset,
+    PresetStore,
+)
 from photoworkflow_gui.core.steps import STEPS, StepInfo, step_by_key
 from photoworkflow_gui.core.workflow import (
     EXIF_TSV_NAME,
@@ -44,20 +45,28 @@ from photoworkflow_gui.core.workflow import (
     load_config,
     with_overrides,
 )
-from photoworkflow_gui.ui import theme
+from photoworkflow_gui.ui.background import BackgroundTask
+from photoworkflow_gui.ui.folder_flow import (
+    FlowValues,
+    FolderFlowDialog,
+    frame_dir_name,
+)
 from photoworkflow_gui.ui.frame_preview import FramePreviewDialog
-from photoworkflow_gui.ui.folder_flow import FlowValues, FolderFlowDialog, frame_dir_name
-from photoworkflow_gui.ui.fields import CheckField, ChoiceField, FolderField, TextField
-from photoworkflow_gui.ui.log_panel import ERROR, INFO, WARNING, DetailLogDialog, LogPanel
-from photoworkflow_gui.ui.preset_dialogs import PresetsDialog, SaveDialog
+from photoworkflow_gui.ui.log_panel import (
+    ERROR,
+    INFO,
+    WARNING,
+    DetailLogDialog,
+    LogPanel,
+)
+from photoworkflow_gui.ui.main_cards import CardsMixin
+from photoworkflow_gui.ui.main_presets import PresetsMixin
 from photoworkflow_gui.ui.runner import SignalSink, StepRunner
 from photoworkflow_gui.ui.step_card import StepCard
 
 logger = logging.getLogger(__name__)
 
 _ANSI_RE = re.compile(r"\033\[[0-9;]*m")
-#: 設定の選択肢の先頭（保存した設定を使わず、config.json の値をそのまま使う）
-CONFIG_ITEM = "config.json の値"
 
 
 def _n(value: Any) -> str:
@@ -68,27 +77,7 @@ def _n(value: Any) -> str:
         return "–"
 
 
-class _GpsScanWorker(QObject):
-    """写真の位置情報の有無を別スレッドで数える。"""
-
-    finished = Signal(object)
-
-    def __init__(self, folder: Path, config: Optional[ConfigManager]) -> None:
-        super().__init__()
-        self.folder = folder
-        self.config = config
-
-    @Slot()
-    def run(self) -> None:
-        try:
-            result = gps_summary(self.folder, self.config)
-        except Exception:  # noqa: BLE001 数えられなくても画面は止めない
-            logger.warning("位置情報の有無を数えられませんでした: %s", self.folder, exc_info=True)
-            result = None
-        self.finished.emit(result)
-
-
-class MainWindow(QMainWindow):
+class MainWindow(CardsMixin, PresetsMixin, QMainWindow):
     """アプリのメイン画面。"""
 
     def __init__(self, config_path: Optional[Path] = None, parent: Optional[QWidget] = None,
@@ -96,7 +85,6 @@ class MainWindow(QMainWindow):
         super().__init__(parent)
         self.setWindowTitle(f"写真整理ワークフロー {__version__}")
         self.resize(1280, 960)
-        self.setStyleSheet(theme.STYLESHEET)
 
         self.config: Optional[ConfigManager] = None
         self.config_error: Optional[str] = None
@@ -105,8 +93,7 @@ class MainWindow(QMainWindow):
         self.cards: Dict[str, StepCard] = {}
         self._running_key: Optional[str] = None
         self._map_written = 0
-        self._scan_thread: Optional[QThread] = None
-        self._scan_worker: Optional[_GpsScanWorker] = None
+        self._scan_task: Optional[BackgroundTask] = None
         self._scan_pending = False
         self.map_window = None  # 3「地図で開く」で初めて作る
 
@@ -278,118 +265,6 @@ class MainWindow(QMainWindow):
             card.load_fields(values)
         self._on_fields_changed()
 
-    def _card_gpx_import(self, step: StepInfo) -> StepCard:
-        card = StepCard(step)
-        card.add_field(FolderField("取り込み元", "gpx_import.source_dir"))
-        card.add_field(FolderField("保存先", "directories.from_camera"))
-        card.add_kv("files", "位置情報ファイル数")
-        card.add_kv("latest", "最新のファイル")
-        card.add_kv("date", "最新の日付")
-        return card
-
-    def _card_gps_tag(self, step: StepInfo) -> StepCard:
-        card = StepCard(step)
-        card.add_field(FolderField("フォルダ", "directories.from_camera"))
-        card.add_field(TextField("時計のずれ補正", "gps.camera_clock_offset", hint="GPS時刻 − カメラ時刻"))
-        card.add_kv("targets", "対象ファイル数")
-        card.add_kv("with", "位置情報あり")
-        self.missing_link = QPushButton("–")
-        self.missing_link.setObjectName("linkButton")
-        self.missing_link.setCursor(Qt.CursorShape.PointingHandCursor)
-        self.missing_link.clicked.connect(lambda: self.open_card("manual_gps"))
-        card.add_kv_widget("位置情報なし", self.missing_link)
-        return card
-
-    def _card_manual_gps(self, step: StepInfo) -> StepCard:
-        card = StepCard(step, run_text="地図で開く")
-        card.add_field(FolderField("フォルダ", "directories.from_camera"))
-        target = QWidget()
-        box = QHBoxLayout(target)
-        box.setContentsMargins(0, 0, 0, 0)
-        self.target_all = QRadioButton("すべて")
-        self.target_missing = QRadioButton("位置情報なし")
-        self.target_missing.setChecked(True)
-        group = QButtonGroup(target)
-        group.addButton(self.target_all)
-        group.addButton(self.target_missing)
-        box.addWidget(self.target_all)
-        box.addWidget(self.target_missing)
-        box.addStretch(1)
-        card.add_widget_row("対象の写真", target)
-        card.add_kv("tagged", "地図で付けた写真", "0")
-        card.add_kv("remaining", "残り（位置情報なし）")
-        return card
-
-    def _card_copy(self, step: StepInfo) -> StepCard:
-        card = StepCard(step)
-        card.add_field(FolderField("元フォルダ", "directories.from_camera"))
-        card.add_field(FolderField("RAW 保存先", "directories.base"))
-        card.add_hint("保存先の下に 年\\月\\年月日 のフォルダを作ります")
-        for label, key in self._copy_target_fields():
-            card.add_field(FolderField(label, key))
-        card.add_field(FolderField("note", "directories.to_note"))
-        card.add_field(ChoiceField("コピー後の元ファイル", "copy.trash_sources",
-                                   [("ゴミ箱へ移す", True), ("そのまま残す", False)], width=200))
-        card.add_kv("jpeg", "JPEG コピー")
-        card.add_kv("raw", "RAW コピー")
-        card.add_kv("unknown", "撮影日なし（unknown）")
-        card.add_kv("trashed", "ゴミ箱へ移した元")
-        return card
-
-    def _copy_target_fields(self):
-        """JPEG の追加のコピー先の欄（ラベル, キー）。config.json の書き方に合わせる。"""
-        if self.config is None:
-            return []
-        targets = self.config.config.get("copy_targets")
-        if isinstance(targets, list):
-            single = len(targets) == 1
-            return [("JPEGバックアップ" if single else f"JPEGバックアップ（{t.get('name', i + 1)}）",
-                     f"copy_targets.{i}.path") for i, t in enumerate(targets) if isinstance(t, dict)]
-        if (self.config.config.get("directories") or {}).get("to_amazon_jpeg"):
-            return [("JPEGバックアップ", "directories.to_amazon_jpeg")]
-        return []
-
-    def _card_exif_export(self, step: StepInfo) -> StepCard:
-        card = StepCard(step)
-        card.add_field(FolderField("元フォルダ", "directories.to_note"))
-        card.add_hint("出力先: 元フォルダ\\exif_data（TSV と写真ごとの .exif）")
-        card.add_kv("written", "書き出した写真")
-        buttons = QWidget()
-        box = QHBoxLayout(buttons)
-        box.setContentsMargins(0, 4, 0, 0)
-        self.open_tsv_button = QPushButton("TSV を開く")
-        self.open_tsv_button.clicked.connect(self._open_tsv)
-        self.open_exif_folder_button = QPushButton("フォルダを開く")
-        self.open_exif_folder_button.clicked.connect(self._open_exif_folder)
-        box.addWidget(self.open_tsv_button)
-        box.addWidget(self.open_exif_folder_button)
-        box.addStretch(1)
-        card.add_side_widget(buttons)
-        return card
-
-    def _card_frame(self, step: StepInfo) -> StepCard:
-        card = StepCard(step)
-        card.add_field(FolderField("元フォルダ", "directories.to_note"))
-        frame = ChoiceField("フレーム", "external_tools.flame_config", self._frame_options())
-        preview = QPushButton("プレビュー")
-        preview.setToolTip("元フォルダの写真に、選んだフレームを付けた見た目を見る（ファイルは作りません）")
-        preview.clicked.connect(lambda: self.show_frame_preview())
-        frame.widgets.append(preview)
-        card.add_field(frame)
-        card.add_field(CheckField("作成済みの写真も作り直す", "frame.overwrite_existing"))
-        card.add_kv("created", "新しく作成")
-        card.add_kv("skipped", "作成済みで飛ばした")
-        return card
-
-    @staticmethod
-    def _frame_options():
-        """フレームの選択肢（アプリのフォルダにあるレイアウト YAML）。"""
-        options = []
-        for path in sorted(APP_DIR.glob("*.yaml")):
-            name = path.stem.replace("_example", "").replace("_", " ").title()
-            options.append((f"{name}（{path.name}）", path.name))
-        return options
-
     # ------------------------------------------------------------------
     # 設定
     # ------------------------------------------------------------------
@@ -417,116 +292,11 @@ class MainWindow(QMainWindow):
             self.config_error = str(e)
             self.log_panel.add(f"[エラー] {e}", ERROR)
             logger.warning("設定読み込みエラー: %s", e, extra={"shown_on_screen": True})
-        self.store = PresetStore(Path(self.config.config_path).parent / PRESETS_DIR_NAME) if self.config else None
-        self.current_preset = self.store.startup() if self.store else None
-        if self.current_preset is not None:
-            self.log_panel.add(f"起動時に使う設定「{self.current_preset.name}」を使います")
-        self._fill_preset_combo()
+        self._open_preset_store()
         self._build_cards()
         self.refresh_summaries()
         self._update_controls()
         return self.config is not None
-
-    # ------------------------------------------------------------------
-    # 保存した設定
-    # ------------------------------------------------------------------
-    def _fill_preset_combo(self) -> None:
-        self.preset_combo.clear()
-        if self.config is None:
-            self.preset_combo.addItem("（設定なし）", None)
-            return
-        self.preset_combo.addItem(CONFIG_ITEM, None)
-        for preset in self.store.list() if self.store else []:
-            self.preset_combo.addItem(preset.name, preset.name)
-        current = self.current_preset.name if self.current_preset else None
-        self.preset_combo.setCurrentIndex(max(self.preset_combo.findData(current), 0))
-
-    def current_values(self) -> Dict[str, Dict[str, Any]]:
-        """今の欄の値（カード → 設定のキー → 値）。"""
-        return {key: card.overrides() for key, card in self.cards.items()}
-
-    def has_unsaved_changes(self) -> bool:
-        return any(c.has_changes() for c in self.cards.values())
-
-    @Slot(int)
-    def _on_preset_chosen(self, index: int) -> None:
-        self.select_preset(self.preset_combo.itemData(index))
-
-    def select_preset(self, name: Optional[str], ask: bool = True) -> bool:
-        """設定を切り替える（None なら config.json の値）。変更中なら、捨ててよいか聞く。"""
-        if self.runner.is_running() or self.store is None:
-            self._fill_preset_combo()
-            return False
-        if ask and self.has_unsaved_changes():
-            answer = QMessageBox.question(self, "設定の切り替え", "保存していない変更があります。捨てて切り替えますか？")
-            if answer != QMessageBox.StandardButton.Yes:
-                self._fill_preset_combo()
-                return False
-        self.current_preset = self.store.find(name) if name else None
-        self._fill_preset_combo()
-        self._load_saved_values()
-        self.log_panel.add(f"設定を「{self.current_preset.name if self.current_preset else CONFIG_ITEM}」に切り替えました")
-        self.refresh_summaries()
-        return True
-
-    @Slot()
-    def save_preset(self) -> bool:
-        """今の設定に上書き保存する。config.json の値を使っているときは、名前を付けて保存。"""
-        if self.current_preset is None:
-            return self.save_preset_as()
-        preset = self.current_preset
-        preset.values = filtered_values(self.current_values(), preset.include)
-        return self._store_preset(preset)
-
-    @Slot()
-    def save_preset_as(self, dialog: Optional[SaveDialog] = None) -> bool:
-        """名前を付けて保存する。dialog を渡すとそれを使う（テスト用）。"""
-        if self.store is None:
-            return False
-        cur = self.current_preset
-        if dialog is None:
-            dialog = SaveDialog([p.name for p in self.store.list()], name=cur.name if cur else "",
-                                memo=cur.memo if cur else "", include=cur.include if cur else None,
-                                startup=cur.startup if cur else False, parent=self)
-            if dialog.exec() != SaveDialog.DialogCode.Accepted:
-                return False
-        preset = Preset(name=dialog.name(), memo=dialog.memo(), include=dialog.include(), startup=dialog.startup(),
-                        values=filtered_values(self.current_values(), dialog.include()))
-        return self._store_preset(preset)
-
-    def _store_preset(self, preset: Preset) -> bool:
-        try:
-            self.current_preset = self.store.save(preset)
-        except (PresetError, OSError) as e:
-            QMessageBox.warning(self, "保存", f"設定を保存できませんでした: {e}")
-            return False
-        self.log_panel.add(f"設定「{preset.name}」を保存しました（{preset.path}）")
-        self._fill_preset_combo()
-        self._load_saved_values()
-        return True
-
-    @Slot()
-    def manage_presets(self) -> None:
-        if self.store is None:
-            return
-        dialog = PresetsDialog(self.store, self.current_preset.name if self.current_preset else None, self)
-        dialog.changed.connect(self._on_presets_changed)
-        dialog.exec()
-
-    @Slot(str, str)
-    def _on_presets_changed(self, old: str, new: str) -> None:
-        if self.current_preset is not None and old == self.current_preset.name:
-            # 使っている設定の名前を変えた・削除した
-            found = self.store.find(new) if new else None
-            if found is None:
-                self.log_panel.add(f"使っていた設定「{old}」を削除したので、{CONFIG_ITEM}に戻しました", WARNING)
-                self.current_preset = None
-                self._load_saved_values()
-            else:
-                self.current_preset = found
-        elif self.current_preset is not None:
-            self.current_preset = self.store.find(self.current_preset.name) or self.current_preset
-        self._fill_preset_combo()
 
     # ------------------------------------------------------------------
     # フレームのプレビュー
@@ -584,7 +354,7 @@ class MainWindow(QMainWindow):
         """フォルダの流れを開く。メイン画面と並べて見られるように、閉じるまで操作をふさがない。"""
         if self.config is None:
             return None
-        name = self.current_preset.name if self.current_preset else CONFIG_ITEM
+        name = self.current_name()
         dialog = FolderFlowDialog(self.flow_values(), name, self)
         dialog.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose)
         dialog.show()
@@ -608,42 +378,33 @@ class MainWindow(QMainWindow):
         self.start_gps_scan()
 
     def start_gps_scan(self) -> None:
-        """2・3 の「位置情報あり・なし」を数え直す（別スレッド）。"""
+        """2・3 の「位置情報あり・なし」を数え直す（別スレッド）。数えている間に頼まれたら、終わってからもう一度。"""
         if self.config is None:
             return
-        if self._scan_thread is not None:
+        if self._scan_task is not None:
             self._scan_pending = True
             return
         folder = Path(self.cards["gps_tag"].overrides().get("directories.from_camera") or "")
         if not folder.is_dir():
             self._apply_gps_summary(GpsSummary())
             return
-        self._scan_thread = QThread(self)
-        self._scan_worker = _GpsScanWorker(folder, self.config)
-        self._scan_worker.moveToThread(self._scan_thread)
-        self._scan_thread.started.connect(self._scan_worker.run)
-        self._scan_worker.finished.connect(self._on_gps_scanned)
-        # 数え終わったらスレッドを止める（画面側が待っているときも止まるよう、数えたスレッドで止める）
-        self._scan_worker.finished.connect(self._scan_thread.quit, Qt.ConnectionType.DirectConnection)
-        self._scan_thread.start()
+        config = self.config
+        self._scan_task = BackgroundTask(lambda: gps_summary(folder, config), self)
+        self._scan_task.done.connect(self._apply_gps_summary)
+        self._scan_task.failed.connect(
+            lambda e: logger.warning("位置情報の有無を数えられませんでした: %s (%s)", folder, e))
+        self._scan_task.finished.connect(self._on_gps_scan_finished)
+        self._scan_task.start()
 
-    @Slot(object)
-    def _on_gps_scanned(self, summary: Optional[GpsSummary]) -> None:
-        if self._scan_thread is not None:
-            self._scan_thread.quit()
-            self._scan_thread.wait()
-            self._scan_thread.deleteLater()
-        if self._scan_worker is not None:
-            self._scan_worker.deleteLater()
-        self._scan_thread = self._scan_worker = None
-        if summary is not None:
-            self._apply_gps_summary(summary)
+    @Slot()
+    def _on_gps_scan_finished(self) -> None:
+        self._scan_task = None
         if self._scan_pending:
             self._scan_pending = False
             self.start_gps_scan()
 
+    @Slot(object)
     def _apply_gps_summary(self, s: GpsSummary) -> None:
-        self.gps_counts = s
         card2 = self.cards["gps_tag"]
         card2.set_kv("targets", _n(s.total))
         card2.set_kv("with", _n(s.with_gps))
@@ -655,11 +416,8 @@ class MainWindow(QMainWindow):
 
     def wait_for_scan(self, msecs: int = 30000) -> None:
         """位置情報の数え直しが終わるまで待つ（テスト用）。"""
-        if self._scan_thread is not None:
-            self._scan_thread.wait(msecs)
-            from PySide6.QtCore import QCoreApplication
-
-            QCoreApplication.processEvents()
+        if self._scan_task is not None:
+            self._scan_task.wait(msecs)
 
     # ------------------------------------------------------------------
     # 実行
@@ -792,27 +550,8 @@ class MainWindow(QMainWindow):
             detail = f"（新しく作成 {_n(r.get('created'))}）"
         return ("attention" if attention else "done"), detail, (WARNING if attention else INFO)
 
-    # ---- 5 のボタン ----
-    def _exif_dir(self) -> Path:
-        folder = self.cards["exif_export"].overrides().get("directories.to_note") or ""
-        return Path(folder) / "exif_data"
-
-    @Slot()
-    def _open_tsv(self) -> None:
-        tsv = Path(getattr(self, "_exif_tsv", "") or self._exif_dir() / EXIF_TSV_NAME)
-        if tsv.is_file():
-            QDesktopServices.openUrl(QUrl.fromLocalFile(str(tsv)))
-
-    @Slot()
-    def _open_exif_folder(self) -> None:
-        folder = Path(getattr(self, "_exif_output", "") or self._exif_dir())
-        if not folder.is_dir():
-            folder = folder.parent
-        if folder.is_dir():
-            QDesktopServices.openUrl(QUrl.fromLocalFile(str(folder)))
-
     # ------------------------------------------------------------------
-    # ボタンの有効・無効、次のカード
+    # ボタンの有効・無効
     # ------------------------------------------------------------------
     @Slot()
     def _on_fields_changed(self) -> None:
@@ -846,11 +585,6 @@ class MainWindow(QMainWindow):
         self.open_tsv_button.setEnabled(bool(exif_dir and (exif_dir / EXIF_TSV_NAME).is_file()))
         self.open_exif_folder_button.setEnabled(bool(exif_dir and exif_dir.parent.is_dir()))
 
-    # ------------------------------------------------------------------
-    def append_log(self, message: str) -> None:
-        """ログ欄に1行足す。"""
-        self.log_panel.add(message)
-
     def closeEvent(self, event: QCloseEvent) -> None:  # noqa: N802
         if self.runner.is_running():
             answer = QMessageBox.question(
@@ -859,8 +593,7 @@ class MainWindow(QMainWindow):
                 event.ignore()
                 return
             self.runner.wait(10 * 60 * 1000)
-        if self._scan_thread is not None:
-            self._scan_thread.wait(30000)
+        self.wait_for_scan()
         if self.map_window is not None:
             self.map_window.panel.shutdown()
             self.map_window.close()

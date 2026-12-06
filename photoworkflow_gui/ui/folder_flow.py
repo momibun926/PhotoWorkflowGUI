@@ -9,7 +9,6 @@ from __future__ import annotations
 import html
 import os
 from dataclasses import dataclass, field
-from pathlib import Path
 from typing import List, Optional, Tuple
 
 from PySide6.QtCore import QPointF, QRectF, QSize, Qt
@@ -111,7 +110,8 @@ class FlowCanvas(QWidget):
         a, b, c, d = self.COL_A, self.COL_B, self.COL_C, self.COL_D
 
         # 左: 外から入ってくるもの
-        gpx = self._box(a, 56, self.WIDTH_A, 88, OUTSIDE, "位置情報ファイル（GPX）", v.gpx_source or "（取り込み元が未設定）")
+        gpx = self._box(a, 56, self.WIDTH_A, 88, OUTSIDE, "位置情報ファイル（GPX）",
+                        v.gpx_source or "（取り込み元が未設定）")
         cam = self._box(a, 176, self.WIDTH_A, 88, OUTSIDE, "カメラ・SDカード", "", "JPEG と RAW")
         # 中: 取り込み元
         src = self._box(b, 40, self.WIDTH_B, 240, CHANGED, "取り込み元 from_camera", v.from_camera,
@@ -230,7 +230,8 @@ class FlowCanvas(QWidget):
 
         parts = [f'<div style="font-size:14px; font-weight:700">{html.escape(box.title)}</div>']
         if box.path:
-            parts.append(f'<div style="font-family:{MONO}; font-size:12px; font-weight:700">{html.escape(box.path)}</div>')
+            parts.append(f'<div style="font-family:{MONO}; font-size:12px; font-weight:700">'
+                         f"{html.escape(box.path)}</div>")
         if box.extra:
             parts.append(f'<div style="font-size:12px; color:{box.extra_color}; font-weight:700">'
                          f"{html.escape(box.extra)}</div>")
@@ -259,15 +260,14 @@ class FolderFlowDialog(QDialog):
     def __init__(self, values: FlowValues, setting_name: str, parent: Optional[QWidget] = None) -> None:
         super().__init__(parent)
         self.setWindowTitle("フォルダの流れ")
-        self.setStyleSheet(f"QDialog {{ background: {theme.PAGE.name()}; }}"
-                           f"QScrollArea, QWidget#flowPage {{ background: {theme.PAGE.name()}; border: none; }}")
+        self.setObjectName("flowDialog")
 
         title = QLabel("フォルダの流れ")
-        title.setStyleSheet("font-size: 24px; font-weight: 700;")
+        title.setObjectName("dialogTitle")
         lead = QLabel(f"設定「{setting_name}」と今の欄の値で、写真がどのフォルダからどこへコピー・移動・変更されるかを"
                       "説明する図です。丸数字はステップ番号です。この画面で設定は変わりません。")
         lead.setWordWrap(True)
-        lead.setStyleSheet(f"color: {theme.MUTE.name()};")
+        lead.setProperty("class", "lead")
 
         legend = QHBoxLayout()
         legend.setSpacing(16)
@@ -279,7 +279,7 @@ class FolderFlowDialog(QDialog):
             swatch.setStyleSheet(f"background: {bg}; border: {width}px {'dashed' if dashed else 'solid'} {line};"
                                  "border-radius: 3px;")
             label = QLabel(text)
-            label.setStyleSheet(f"color: {theme.MUTE.name()}; font-size: 12px;")
+            label.setProperty("class", "smallMute")
             row = QHBoxLayout()
             row.setSpacing(6)
             row.addWidget(swatch)

@@ -91,7 +91,10 @@ PhotoWorkflowGUI/
 │  │  └─ ...                gpx_importer / gps_tagger / photo_copier / exif_exporter / frame_processor など
 │  ├─ resources/            アプリのアイコン（app_icon.svg が元の図。png・ico は書き出したもの）
 │  └─ ui/                   画面
-│     ├─ main_window.py     メイン画面（上部・6つのカード・ログ欄）
+│     ├─ main_window.py     メイン画面（上部・6つのカード・ログ欄・実行）
+│     ├─ main_cards.py      6つのカードの中身（入力欄・まとめの項目）
+│     ├─ main_presets.py    保存した設定の切り替え・保存・管理
+│     ├─ background.py      時間のかかる処理を別スレッドで1回動かす
 │     ├─ step_card.py       ステップのカード1枚（実行・入力欄・状態）
 │     ├─ fields.py          カードの入力欄（フォルダ・文字・選択・チェック）
 │     ├─ log_panel.py       ログ欄（結果と警告・エラー）と詳しいログ

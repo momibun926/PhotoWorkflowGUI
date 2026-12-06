@@ -10,7 +10,7 @@ from pathlib import Path
 from typing import Any, List, Optional, Sequence, Tuple
 
 from PIL import Image, ImageDraw, ImageOps
-from PySide6.QtCore import QObject, Qt, QThread, Signal, Slot
+from PySide6.QtCore import Qt, Signal, Slot
 from PySide6.QtGui import QImage, QPixmap
 from PySide6.QtWidgets import (
     QComboBox,
@@ -27,7 +27,7 @@ from PySide6.QtWidgets import (
 from photoworkflow_gui.core import constants
 from photoworkflow_gui.core.exif_utils import ExifReader, PhotoMetadata, path_key
 from photoworkflow_gui.core.frame_processor import ImageProcessor
-from photoworkflow_gui.ui import theme
+from photoworkflow_gui.ui.background import BackgroundTask
 
 #: プレビューで作る画像の長辺（px）。余白や文字は長辺に合わせて決まるので、小さくしても見た目は同じ
 PREVIEW_LONG_SIDE = 1600
@@ -96,26 +96,6 @@ def to_qimage(img: Image.Image) -> QImage:
     return qimg.copy()  # data が消えても使えるように複製する
 
 
-class _RenderWorker(QObject):
-    done = Signal(object, str)    # (QImage, ひとこと)
-    failed = Signal(str)
-    finished = Signal()
-
-    def __init__(self, yaml_path: Path, photo: Optional[Path], config: Any) -> None:
-        super().__init__()
-        self.yaml_path, self.photo, self.config = yaml_path, photo, config
-
-    @Slot()
-    def run(self) -> None:
-        try:
-            img, note = render_preview(self.yaml_path, self.photo, self.config)
-            self.done.emit(to_qimage(img), note)
-        except Exception as e:  # noqa: BLE001  画面に理由を出す
-            self.failed.emit(str(e))
-        finally:
-            self.finished.emit()
-
-
 class FramePreviewDialog(QDialog):
     """フレームのプレビュー。「このフレームを使う」で 6 フレーム付与のカードの欄に入れる。"""
 
@@ -125,17 +105,16 @@ class FramePreviewDialog(QDialog):
                  config: Any = None, parent: Optional[QWidget] = None) -> None:
         super().__init__(parent)
         self.setWindowTitle("フレームのプレビュー")
-        self.setStyleSheet(f"QDialog {{ background: {theme.PAGE.name()}; }}")
+        self.setObjectName("previewDialog")
         self.config = config
-        self._thread: Optional[QThread] = None
-        self._worker: Optional[_RenderWorker] = None
+        self._task: Optional[BackgroundTask] = None
         self._pending = False
         self._pixmap: Optional[QPixmap] = None
 
         title = QLabel("フレームのプレビュー")
-        title.setStyleSheet("font-size: 20px; font-weight: 700;")
+        title.setObjectName("dialogTitle")
         lead = QLabel("写真にフレームを付けた見た目です。ファイルは作りません。")
-        lead.setStyleSheet(f"color: {theme.MUTE.name()};")
+        lead.setProperty("class", "lead")
 
         self.frame_combo = QComboBox()
         self.frame_combo.setAccessibleName("フレーム")
@@ -162,7 +141,7 @@ class FramePreviewDialog(QDialog):
         controls.setSpacing(8)
         for label, widget in (("フレーム", self.frame_combo), ("写真", self.photo_combo)):
             lab = QLabel(label)
-            lab.setStyleSheet(f"color: {theme.MUTE.name()};")
+            lab.setProperty("class", "lead")
             controls.addWidget(lab)
             controls.addWidget(widget)
         controls.addWidget(browse)
@@ -172,10 +151,9 @@ class FramePreviewDialog(QDialog):
         self.image.setAlignment(Qt.AlignmentFlag.AlignCenter)
         self.image.setMinimumSize(640, 440)
         self.image.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Ignored)
-        self.image.setStyleSheet(f"background: {theme.BG.name()}; border: 1px solid {theme.LINE.name()};"
-                                 "border-radius: 8px;")
+        self.image.setObjectName("previewImage")
         self.note = QLabel("")
-        self.note.setStyleSheet(f"color: {theme.MUTE.name()}; font-size: 12px;")
+        self.note.setProperty("class", "smallMute")
 
         self.use_button = QPushButton("このフレームを使う")
         self.use_button.setObjectName("primaryButton")
@@ -227,36 +205,29 @@ class FramePreviewDialog(QDialog):
             return
         self.image.setText("作成中…")
         self.note.setText("")
-        self._thread = QThread(self)
-        self._worker = _RenderWorker(self.yaml_path(), self.photo(), self.config)
-        self._worker.moveToThread(self._thread)
-        self._thread.started.connect(self._worker.run)
-        self._worker.done.connect(self._show)
-        self._worker.failed.connect(self._failed)
-        self._worker.finished.connect(self._thread.quit, Qt.ConnectionType.DirectConnection)
-        self._thread.finished.connect(self._on_finished)
-        self._thread.start()
+        yaml_path, photo, config = self.yaml_path(), self.photo(), self.config
+
+        def render():
+            img, note = render_preview(yaml_path, photo, config)
+            return to_qimage(img), note
+
+        self._task = BackgroundTask(render, self)
+        self._task.done.connect(lambda result: self._show(*result))
+        self._task.failed.connect(self._failed)
+        self._task.finished.connect(self._on_finished)
+        self._task.start()
 
     def is_busy(self) -> bool:
-        return self._thread is not None and self._thread.isRunning()
+        return self._task is not None
 
     def wait(self, ms: int = 30000) -> None:
-        """テスト用: 作成が終わるまで待つ。"""
-        from PySide6.QtCore import QCoreApplication, QElapsedTimer
-
-        timer = QElapsedTimer()
-        timer.start()
-        while (self.is_busy() or self._pending) and timer.elapsed() < ms:
-            QCoreApplication.processEvents()
-            if self._thread is not None:
-                self._thread.wait(20)
-        QCoreApplication.processEvents()
+        """テスト用: 作成が終わるまで待つ（作り直しの予約があれば、それも）。"""
+        while self._task is not None:
+            self._task.wait(ms)
 
     @Slot()
     def _on_finished(self) -> None:
-        if self._worker is not None:
-            self._worker.deleteLater()
-        self._worker = None
+        self._task = None
         if self._pending:
             self._pending = False
             self.refresh()
@@ -286,8 +257,8 @@ class FramePreviewDialog(QDialog):
         self._fit()
 
     def closeEvent(self, event) -> None:  # noqa: N802
-        if self._thread is not None and self._thread.isRunning():
-            self._thread.wait(10000)
+        if self._task is not None:
+            self._task.wait(10000)
         super().closeEvent(event)
 
     # ---- 操作 ----

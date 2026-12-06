@@ -248,7 +248,7 @@ QPushButton#stepTitle {{
     text-align: left;
     padding: 0;
 }}
-QLabel.fieldLabel, QLabel.sideLabel {{
+QLabel.fieldLabel {{
     color: {MUTE.name()};
 }}
 QLabel.hint {{
@@ -412,12 +412,73 @@ QListWidget#thumbList::item:selected {{
     border: 2px solid {BLUE.name()};
     color: {INK.name()};
 }}
+/* ---- ダイアログ（名前を付けて保存・設定の管理・フォルダの流れ・フレームのプレビュー） ---- */
+QDialog#flowDialog, QDialog#flowDialog QScrollArea, QWidget#flowPage, QDialog#previewDialog {{
+    background: {PAGE.name()};
+    border: none;
+}}
+QLabel#dialogTitle {{
+    font-size: 20px;
+    font-weight: 700;
+}}
+QDialog#flowDialog QLabel#dialogTitle {{
+    font-size: 24px;
+}}
+QLabel.lead {{
+    color: {MUTE.name()};
+}}
+QLabel.smallMute {{
+    color: {MUTE.name()};
+    font-size: 12px;
+}}
+QLabel#previewImage {{
+    background: {BG.name()};
+    border: 1px solid {LINE.name()};
+    border-radius: 8px;
+}}
+QLabel#overwriteNote {{
+    color: {P['WARN_FG']};
+    background: {P['WARN_BG']};
+    border-radius: 6px;
+    padding: 8px 12px;
+}}
+QFrame#presetRow {{
+    border-bottom: 1px solid {BG.name()};
+}}
+QFrame#presetRow[current="true"] {{
+    background: {BLUE_SOFT.name()};
+}}
+QFrame#presetList {{
+    border: 1px solid {LINE.name()};
+    border-radius: 8px;
+}}
+QPushButton#dangerButton {{
+    color: {RED.name()};
+}}
+QGroupBox {{
+    border: 1px solid {LINE.name()};
+    border-radius: 8px;
+    margin-top: 10px;
+    padding: 10px 14px;
+}}
+QGroupBox::title {{
+    subcontrol-origin: margin;
+    left: 10px;
+    padding: 0 4px;
+    color: {MUTE.name()};
+}}
 QLabel#coordLabel {{
     font-family: Consolas, monospace;
     font-size: 15px;
     font-weight: 700;
 }}
 """
+
+
+def apply(app) -> None:
+    """アプリ全体（メイン画面・ダイアログ・地図のウィンドウ）に配色を当てる。"""
+    app.setStyle("Fusion")  # Windows の標準の見た目だと、ダークの配色が一部に効かないため
+    app.setStyleSheet(STYLESHEET)
 
 
 def bar_style(state: str) -> str:

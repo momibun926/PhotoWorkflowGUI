@@ -25,7 +25,6 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from photoworkflow_gui.core.exiftool_client import ExifToolClient
 from photoworkflow_gui.ui import theme
 from photoworkflow_gui.ui.manual_gps.map_page import MAP_HTML
 from photoworkflow_gui.ui.manual_gps.workers import GPS_NO, GPS_UNKNOWN, GPS_YES, LoadWorker, WriteWorker

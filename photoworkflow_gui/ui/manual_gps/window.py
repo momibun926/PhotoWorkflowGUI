@@ -5,7 +5,6 @@ from typing import Any, Optional
 from PySide6.QtGui import QCloseEvent
 from PySide6.QtWidgets import QMainWindow, QMessageBox, QWidget
 
-from photoworkflow_gui.ui import theme
 from photoworkflow_gui.ui.manual_gps.panel import ManualGpsPanel
 
 
@@ -15,7 +14,6 @@ class MapWindow(QMainWindow):
     def __init__(self, parent: Optional[QWidget] = None) -> None:
         super().__init__(parent)
         self.setWindowTitle("手動GPS情報付与")
-        self.setStyleSheet(theme.STYLESHEET)
         self.panel = ManualGpsPanel()
         self.panel.setContentsMargins(12, 12, 12, 12)
         self.setCentralWidget(self.panel)

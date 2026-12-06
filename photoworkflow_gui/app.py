@@ -54,6 +54,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     args = parse_args(argv[1:])
 
     # 画面のライブラリは、設定の読み込みより後に読み込む（--version だけのときに Qt を起動しないため）
+    from photoworkflow_gui.ui import theme
     from photoworkflow_gui.ui.main_window import MainWindow
     from photoworkflow_gui.ui.runner import QtLogHandler
 
@@ -66,12 +67,9 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     _set_windows_app_id()
     app = QApplication(argv)
     app.setApplicationName(APP_NAME)
-    app.setWindowIcon(app_icon())
-    from photoworkflow_gui.ui import theme
-
-    app.setStyle("Fusion")  # Windows の標準の見た目だと、ダークの配色が一部に効かないため
-    app.setStyleSheet(theme.STYLESHEET)
     app.setApplicationVersion(__version__)
+    app.setWindowIcon(app_icon())
+    theme.apply(app)
 
     window = MainWindow(config_path=args.config, load_config=False)
     # 詳細（INFO 以上）は photo_organizer.log に、WARNING 以上はログ欄にも出す（CUI 版と同じ方針）
