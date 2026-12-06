@@ -1,0 +1,40 @@
+# Python のキャッシュ
+**/__pycache__/
+*.pyc
+
+# 仮想環境
+.venv/
+venv/
+
+# ログファイル
+*.log
+*.log.*
+
+# 個人環境の設定（config.example.json をコピーして作る）
+config.json
+# GPX取り込みの記録（個人の環境ごとに作られる）
+gpx_import_history.json
+
+# 処理の出力（テストなどで作られた場合）
+exif_data/
+
+# pytest
+.pytest_cache/
+
+# メーカーのロゴ画像（商標のため含めない）
+logos/*
+!logos/README.md
+
+# ビルド成果物（PyInstaller など）
+build/
+dist/
+*.spec
+
+# エディタ（共有する設定ファイルだけ含める）
+.vscode/*
+!.vscode/settings.json
+!.vscode/launch.json
+!.vscode/extensions.json
+
+# 変更を受け渡すためのパッチファイル
+*.patch

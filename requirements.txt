@@ -1,0 +1,14 @@
+# PhotoWorkflow GUI の実行に必要なパッケージ
+#   pip install -r requirements.txt
+# exiftool 本体（https://exiftool.org/）は別途インストールする。
+
+# 画面（LGPL のため PyQt6 ではなく PySide6 を使う）
+PySide6>=6.8          # QtWebEngine（手動GPS付与の地図）も含む
+
+# 写真の処理（元の CUI 版と同じ）
+Pillow>=9.1           # フレーム付与
+PyYAML>=6.0           # フレームのレイアウト設定（YAML）
+PyExifTool>=0.5       # exiftool の常駐プロセス
+Send2Trash>=1.8       # コピー済みの元ファイルをゴミ箱へ移動
+pywin32>=306; sys_platform == "win32"   # Send2Trash が Windows で新しい方式を使うため
+rawpy>=0.19           # RAW のサムネイル抽出（exiftool で取れない場合の予備）
