@@ -160,6 +160,12 @@ QPushButton {{
     border-radius: 6px;
     background: {CARD.name()};
 }}
+QPushButton#smallButton {{
+    min-height: 24px;
+    max-height: 24px;
+    padding: 0 10px;
+    font-size: 12px;
+}}
 QPushButton:hover {{
     border-color: {BLUE.name()};
 }}

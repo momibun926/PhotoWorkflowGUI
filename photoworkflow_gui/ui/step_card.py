@@ -208,7 +208,7 @@ class StepCard(QFrame):
         # 保存した値と違うときの注意と、戻すボタン
         note = _label("", "changedNote")
         back = QPushButton("保存した値に戻す")
-        back.setMaximumHeight(26)
+        back.setObjectName("smallButton")
         back.clicked.connect(field.revert)
         note_box = QHBoxLayout()
         note_box.setContentsMargins(0, 0, 0, 0)
