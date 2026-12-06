@@ -1,0 +1,486 @@
+"""画面の色と共通のスタイル。
+
+配色は PALETTES に名前を付けて並べ、環境変数 PHOTOWORKFLOW_THEME で選ぶ（既定は dark）。
+状態は 完了=緑・要確認=黄・未実行=灰・失敗=赤 のバッジで出す。
+"""
+
+import os
+
+from PySide6.QtGui import QColor
+
+#: 配色の候補。値は色（#rrggbb）
+PALETTES = {
+    # いまの配色（画面レイアウトの配色）
+    "classic": dict(
+        INK="#111827", MUTE="#4b5563", SUBTLE="#6b7280", LINE="#dde1e6", FIELD_LINE="#c7ccd4",
+        BG="#eef0f3", PAGE="#f7f8fa", CARD="#ffffff", SIDE="#fafbfc", RULE="#e3e6ea",
+        ACCENT="#1d4ed8", ACCENT_DARK="#1e3a8a", ACCENT_SOFT="#eff4ff", ON_ACCENT="#ffffff",
+        NUMBER="#9ca3af", DISABLED_FG="#9ca3af", DISABLED_BG="#e5e7eb",
+        RED="#b91c1c", WARN_FG="#92400e", WARN_BG="#fef3c7", CHANGED_BG="#fffbeb", CHANGED_LINE="#d97706",
+        LOG_BG="#111827", LOG_TEXT="#e5e7eb", LOG_WARN="#fcd34d", LOG_ERROR="#fca5a5",
+        LOG_BUTTON="#1f2937", LOG_BUTTON_LINE="#374151",
+        BADGE_IDLE=("#374151", "#e5e7eb"), BADGE_RUNNING=("#1e3a8a", "#dbeafe"),
+        BADGE_DONE=("#166534", "#dcfce7"), BADGE_FAILED=("#991b1b", "#fee2e2"),
+        BAR_DONE="#16a34a", BAR_FAILED="#dc2626", BAR_TRACK="#e3e6ea",
+    ),
+    # A: スレートとインディゴ（白基調で青紫を差し色に）
+    "indigo": dict(
+        INK="#0f172a", MUTE="#475569", SUBTLE="#64748b", LINE="#e2e8f0", FIELD_LINE="#cbd5e1",
+        BG="#f1f5f9", PAGE="#f8fafc", CARD="#ffffff", SIDE="#f8fafc", RULE="#e2e8f0",
+        ACCENT="#4f46e5", ACCENT_DARK="#3730a3", ACCENT_SOFT="#eef2ff", ON_ACCENT="#ffffff",
+        NUMBER="#94a3b8", DISABLED_FG="#94a3b8", DISABLED_BG="#e2e8f0",
+        RED="#be123c", WARN_FG="#92400e", WARN_BG="#fef3c7", CHANGED_BG="#fffbeb", CHANGED_LINE="#d97706",
+        LOG_BG="#0f172a", LOG_TEXT="#e2e8f0", LOG_WARN="#fcd34d", LOG_ERROR="#fda4af",
+        LOG_BUTTON="#1e293b", LOG_BUTTON_LINE="#334155",
+        BADGE_IDLE=("#334155", "#e2e8f0"), BADGE_RUNNING=("#3730a3", "#e0e7ff"),
+        BADGE_DONE=("#047857", "#d1fae5"), BADGE_FAILED=("#9f1239", "#ffe4e6"),
+        BAR_DONE="#10b981", BAR_FAILED="#e11d48", BAR_TRACK="#e2e8f0",
+    ),
+    # B: ニュートラルなグレーとティール（落ち着いた緑青を1色だけ）
+    "teal": dict(
+        INK="#18181b", MUTE="#52525b", SUBTLE="#71717a", LINE="#e4e4e7", FIELD_LINE="#d4d4d8",
+        BG="#f4f4f5", PAGE="#fafafa", CARD="#ffffff", SIDE="#fafafa", RULE="#e4e4e7",
+        ACCENT="#0f766e", ACCENT_DARK="#115e59", ACCENT_SOFT="#f0fdfa", ON_ACCENT="#ffffff",
+        NUMBER="#a1a1aa", DISABLED_FG="#a1a1aa", DISABLED_BG="#e4e4e7",
+        RED="#b91c1c", WARN_FG="#92400e", WARN_BG="#fef3c7", CHANGED_BG="#fffbeb", CHANGED_LINE="#d97706",
+        LOG_BG="#18181b", LOG_TEXT="#e4e4e7", LOG_WARN="#fcd34d", LOG_ERROR="#fca5a5",
+        LOG_BUTTON="#27272a", LOG_BUTTON_LINE="#3f3f46",
+        BADGE_IDLE=("#3f3f46", "#e4e4e7"), BADGE_RUNNING=("#115e59", "#ccfbf1"),
+        BADGE_DONE=("#166534", "#dcfce7"), BADGE_FAILED=("#991b1b", "#fee2e2"),
+        BAR_DONE="#14b8a6", BAR_FAILED="#dc2626", BAR_TRACK="#e4e4e7",
+    ),
+    # C: 落ち着いたダーク（グラファイトに明るい青）
+    "dark": dict(
+        INK="#e6e8ec", MUTE="#a3a9b5", SUBTLE="#8a91a0", LINE="#2b303b", FIELD_LINE="#3b4250",
+        BG="#0e1116", PAGE="#13161c", CARD="#1a1e26", SIDE="#1e232c", RULE="#2b303b",
+        ACCENT="#3f6fdc", ACCENT_DARK="#345dc0", ACCENT_SOFT="#1f2b44", ON_ACCENT="#ffffff",
+        NUMBER="#5c6372", DISABLED_FG="#5c6372", DISABLED_BG="#262b35",
+        RED="#f87171", WARN_FG="#fbbf24", WARN_BG="#3a2e12", CHANGED_BG="#2a2414", CHANGED_LINE="#d9a13b",
+        LOG_BG="#0b0d11", LOG_TEXT="#d6d9df", LOG_WARN="#fcd34d", LOG_ERROR="#fca5a5",
+        LOG_BUTTON="#1a1e26", LOG_BUTTON_LINE="#323846",
+        BADGE_IDLE=("#c3c8d2", "#2a2f3a"), BADGE_RUNNING=("#bcd0ff", "#1f2b44"),
+        BADGE_DONE=("#86efac", "#14301f"), BADGE_FAILED=("#fca5a5", "#3b1717"),
+        BAR_DONE="#22c55e", BAR_FAILED="#ef4444", BAR_TRACK="#2b303b",
+        ACCENT_TEXT="#8fb0ff", HEADER_BG="#20252f", LOG_VIEW_WARN="#fbbf24", LOG_VIEW_OK="#4ade80",
+    ),
+    # D: あたたかいグレーとテラコッタ（写真のプリントのような温かみ）
+    "terracotta": dict(
+        INK="#1c1917", MUTE="#57534e", SUBTLE="#78716c", LINE="#e7e2dc", FIELD_LINE="#d6d0c8",
+        BG="#f3f0ec", PAGE="#faf8f5", CARD="#ffffff", SIDE="#fbf9f6", RULE="#ebe5de",
+        ACCENT="#c2410c", ACCENT_DARK="#9a3412", ACCENT_SOFT="#fff4ec", ON_ACCENT="#ffffff",
+        NUMBER="#a8a29e", DISABLED_FG="#a8a29e", DISABLED_BG="#ebe5de",
+        RED="#b91c1c", WARN_FG="#92400e", WARN_BG="#fef3c7", CHANGED_BG="#fffbeb", CHANGED_LINE="#d97706",
+        LOG_BG="#1c1917", LOG_TEXT="#e7e5e4", LOG_WARN="#fcd34d", LOG_ERROR="#fca5a5",
+        LOG_BUTTON="#292524", LOG_BUTTON_LINE="#44403c",
+        BADGE_IDLE=("#44403c", "#ebe5de"), BADGE_RUNNING=("#9a3412", "#ffedd5"),
+        BADGE_DONE=("#166534", "#dcfce7"), BADGE_FAILED=("#991b1b", "#fee2e2"),
+        BAR_DONE="#16a34a", BAR_FAILED="#dc2626", BAR_TRACK="#ebe5de",
+    ),
+}
+
+DEFAULT_THEME = "dark"
+THEME_NAME = os.environ.get("PHOTOWORKFLOW_THEME", DEFAULT_THEME)
+if THEME_NAME not in PALETTES:
+    THEME_NAME = DEFAULT_THEME
+P = dict(PALETTES[THEME_NAME])
+# 明るい配色では、差し色の文字は差し色そのもの。ダークでは読みやすい明るめの色を別に決めている
+P.setdefault("ACCENT_TEXT", P["ACCENT"])
+P.setdefault("HEADER_BG", P["SIDE"])       # カードの見出しの行の地
+P.setdefault("LOG_VIEW_WARN", "#b06000")   # 詳しいログ（地の色が CARD）の警告
+P.setdefault("LOG_VIEW_OK", "#1e7e34")
+
+INK = QColor(P["INK"])
+MUTE = QColor(P["MUTE"])
+SUBTLE = QColor(P["SUBTLE"])
+LINE = QColor(P["LINE"])
+FIELD_LINE = QColor(P["FIELD_LINE"])
+BG = QColor(P["BG"])
+PAGE = QColor(P["PAGE"])
+CARD = QColor(P["CARD"])
+SIDE = QColor(P["SIDE"])
+BLUE = QColor(P["ACCENT"])  # 操作の色（名前は classic の青のまま）
+BLUE_DARK = QColor(P["ACCENT_DARK"])
+BLUE_SOFT = QColor(P["ACCENT_SOFT"])
+ACCENT_TEXT = QColor(P["ACCENT_TEXT"])
+RED = QColor(P["RED"])
+CHANGED_BG = QColor(P["CHANGED_BG"])
+CHANGED_LINE = QColor(P["CHANGED_LINE"])
+LOG_BG = QColor(P["LOG_BG"])
+LOG_TEXT = QColor(P["LOG_TEXT"])
+LOG_WARN = QColor(P["LOG_WARN"])
+LOG_ERROR = QColor(P["LOG_ERROR"])
+
+#: 状態バッジ（文字色, 背景色）
+BADGES = {
+    "idle": P["BADGE_IDLE"],
+    "running": P["BADGE_RUNNING"],
+    "done": P["BADGE_DONE"],
+    "attention": (P["WARN_FG"], P["WARN_BG"]),
+    "failed": P["BADGE_FAILED"],
+}
+#: 状態ごとのバーの色
+BAR_COLORS = {"idle": BLUE.name(), "running": BLUE.name(), "done": P["BAR_DONE"],
+              "attention": P["BAR_DONE"], "failed": P["BAR_FAILED"]}
+
+FONT_FAMILY = '"Yu Gothic UI", "Meiryo UI", "Noto Sans JP", sans-serif'
+
+STYLESHEET = f"""
+QWidget {{
+    color: {INK.name()};
+    font-family: {FONT_FAMILY};
+    font-size: 13px;
+}}
+QMenuBar, QMenu, QAbstractItemView, QToolTip {{
+    background: {CARD.name()};
+    color: {INK.name()};
+    selection-background-color: {BLUE_SOFT.name()};
+    selection-color: {INK.name()};
+}}
+QMenuBar::item:selected, QMenu::item:selected {{
+    background: {BLUE_SOFT.name()};
+}}
+QScrollBar:vertical {{
+    background: transparent;
+    width: 10px;
+    margin: 2px;
+}}
+QScrollBar:horizontal {{
+    background: transparent;
+    height: 10px;
+    margin: 2px;
+}}
+QScrollBar::handle {{
+    background: {P['NUMBER']};
+    border-radius: 3px;
+    min-height: 30px;
+    min-width: 30px;
+}}
+QScrollBar::add-line, QScrollBar::sub-line, QScrollBar::add-page, QScrollBar::sub-page {{
+    background: none;
+    width: 0;
+    height: 0;
+}}
+QDialog, QMessageBox, QInputDialog {{
+    background: {CARD.name()};
+}}
+QCheckBox::indicator, QRadioButton::indicator {{
+    width: 14px;
+    height: 14px;
+}}
+QMainWindow, QWidget#central {{
+    background: {BG.name()};
+}}
+QScrollArea#mainScroll, QWidget#page {{
+    background: {PAGE.name()};
+}}
+QWidget#header {{
+    background: {CARD.name()};
+    border-bottom: 1px solid {LINE.name()};
+}}
+QLabel#appTitle {{
+    font-size: 20px;
+    font-weight: 700;
+}}
+QLabel#unsavedBadge {{
+    color: {P['WARN_FG']};
+    background: {P['WARN_BG']};
+    border-radius: 9px;
+    padding: 2px 10px;
+    font-size: 12px;
+    font-weight: 700;
+}}
+QFrame#stepCard {{
+    background: {CARD.name()};
+    border: 1px solid {LINE.name()};
+    border-radius: 10px;
+}}
+QWidget#cardBody {{
+    border-top: 1px solid {BG.name()};
+}}
+QWidget#cardSide {{
+    background: {SIDE.name()};
+    border-left: 1px solid {BG.name()};
+    border-bottom-right-radius: 10px;
+}}
+QToolButton#cardToggle {{
+    border: none;
+    padding: 2px;
+}}
+QLabel.summary {{
+    color: {MUTE.name()};
+    font-size: 12px;
+}}
+QLabel.changedMark {{
+    color: {P['WARN_FG']};
+    background: {P['WARN_BG']};
+    font-size: 11px;
+    font-weight: 700;
+    padding: 1px 8px;
+    border-radius: 9px;
+}}
+QWidget#cardHeader {{
+    background: {P['HEADER_BG']};
+    border-top-left-radius: 9px;
+    border-top-right-radius: 9px;
+}}
+QWidget#cardHeader[expanded="false"] {{
+    border-bottom-left-radius: 9px;
+    border-bottom-right-radius: 9px;
+}}
+QLabel#stepNumber {{
+    font-family: Inter, "Segoe UI", sans-serif;
+    font-size: 15px;
+    font-weight: 700;
+    color: {P['ON_ACCENT']};
+    background: {BLUE.name()};
+    border-radius: 8px;
+    min-width: 28px;
+    max-width: 28px;
+    min-height: 28px;
+    max-height: 28px;
+    qproperty-alignment: AlignCenter;
+}}
+QPushButton#stepTitle {{
+    font-size: 15px;
+    font-weight: 700;
+    border: none;
+    background: transparent;
+    text-align: left;
+    padding: 0;
+}}
+QLabel.fieldLabel {{
+    color: {MUTE.name()};
+}}
+QLabel.hint {{
+    color: {SUBTLE.name()};
+    font-size: 12px;
+}}
+QLabel.changedNote {{
+    color: {P['WARN_FG']};
+    font-size: 12px;
+}}
+QLabel.notice {{
+    color: {RED.name()};
+    font-size: 12px;
+}}
+QLabel.kvValue {{
+    font-family: Inter, "Segoe UI", "Yu Gothic UI", sans-serif;
+    font-size: 14px;
+    font-weight: 700;
+}}
+QFrame.kvRule {{
+    border-top: 1px dashed {P['RULE']};
+}}
+QLabel#badge {{
+    border-radius: 9px;
+    padding: 2px 10px;
+    font-size: 12px;
+    font-weight: 700;
+}}
+QLineEdit, QComboBox {{
+    min-height: 32px;
+    border: 1px solid {FIELD_LINE.name()};
+    border-radius: 6px;
+    padding: 0 10px;
+    background: {CARD.name()};
+}}
+QLineEdit[changed="true"], QComboBox[changed="true"] {{
+    border-color: {CHANGED_LINE.name()};
+    background: {CHANGED_BG.name()};
+}}
+QLineEdit:disabled, QComboBox:disabled {{
+    color: {P['DISABLED_FG']};
+}}
+QPushButton {{
+    min-height: 32px;
+    padding: 0 12px;
+    border: 1px solid {FIELD_LINE.name()};
+    border-radius: 6px;
+    background: {CARD.name()};
+}}
+QPushButton#smallButton {{
+    min-height: 24px;
+    max-height: 24px;
+    padding: 0 10px;
+    font-size: 12px;
+}}
+QPushButton:hover {{
+    border-color: {BLUE.name()};
+}}
+QPushButton:disabled {{
+    color: {P['DISABLED_FG']};
+    border-color: {P['RULE']};
+}}
+QPushButton#primaryButton {{
+    background: {BLUE.name()};
+    border-color: {BLUE.name()};
+    color: {P['ON_ACCENT']};
+}}
+QPushButton#primaryButton:disabled {{
+    background: {P['DISABLED_BG']};
+    border-color: {P['DISABLED_BG']};
+    color: {P['DISABLED_FG']};
+}}
+QPushButton#runButton {{
+    min-height: 34px;
+    border: none;
+    border-radius: 8px;
+    background: {BLUE.name()};
+    color: {P['ON_ACCENT']};
+    font-size: 14px;
+    font-weight: 700;
+}}
+QPushButton#runButton:hover {{
+    background: {BLUE_DARK.name()};
+}}
+QPushButton#runButton[ghost="true"] {{
+    background: {CARD.name()};
+    color: {ACCENT_TEXT.name()};
+    border: 1.5px solid {BLUE.name()};
+}}
+QPushButton#runButton:disabled {{
+    background: {P['DISABLED_BG']};
+    color: {P['DISABLED_FG']};
+    border: none;
+}}
+QPushButton#linkButton {{
+    border: none;
+    background: transparent;
+    color: {ACCENT_TEXT.name()};
+    font-family: Inter, "Segoe UI", sans-serif;
+    font-size: 14px;
+    font-weight: 700;
+    padding: 0;
+    min-height: 0;
+    text-align: right;
+}}
+QRadioButton {{
+    min-height: 32px;
+    padding: 0 10px;
+    border: 1px solid {FIELD_LINE.name()};
+    border-radius: 6px;
+}}
+QRadioButton:checked {{
+    border: 1.5px solid {BLUE.name()};
+    background: {BLUE_SOFT.name()};
+    font-weight: 700;
+}}
+QProgressBar {{
+    border: none;
+    border-radius: 4px;
+    background: {P['BAR_TRACK']};
+    max-height: 8px;
+    min-height: 8px;
+}}
+QFrame#logPanel {{
+    background: {LOG_BG.name()};
+    border-radius: 10px;
+}}
+QFrame#logPanel QLabel {{
+    color: {LOG_TEXT.name()};
+    font-weight: 700;
+}}
+QFrame#logPanel QPushButton {{
+    min-height: 26px;
+    background: {P['LOG_BUTTON']};
+    color: {LOG_TEXT.name()};
+    border-color: {P['LOG_BUTTON_LINE']};
+    font-size: 12px;
+}}
+QFrame#logPanel QPushButton:checked {{
+    border-color: {LOG_WARN.name()};
+}}
+QPlainTextEdit#summaryLog {{
+    background: {LOG_BG.name()};
+    color: {LOG_TEXT.name()};
+    border: none;
+    font-family: Consolas, "BIZ UDGothic", monospace;
+    font-size: 12.5px;
+}}
+QPlainTextEdit#detailLog {{
+    background: {CARD.name()};
+    border: 1px solid {LINE.name()};
+    font-family: Consolas, "BIZ UDGothic", monospace;
+}}
+QListWidget#thumbList {{
+    background: {PAGE.name()};
+    border: 1px solid {LINE.name()};
+    border-radius: 6px;
+}}
+QListWidget#thumbList::item:selected {{
+    background: {BLUE_SOFT.name()};
+    border: 2px solid {BLUE.name()};
+    color: {INK.name()};
+}}
+/* ---- ダイアログ（名前を付けて保存・設定の管理・フォルダの流れ・フレームのプレビュー） ---- */
+QDialog#flowDialog, QDialog#flowDialog QScrollArea, QWidget#flowPage, QDialog#previewDialog {{
+    background: {PAGE.name()};
+    border: none;
+}}
+QLabel#dialogTitle {{
+    font-size: 20px;
+    font-weight: 700;
+}}
+QDialog#flowDialog QLabel#dialogTitle {{
+    font-size: 24px;
+}}
+QLabel.lead {{
+    color: {MUTE.name()};
+}}
+QLabel.smallMute {{
+    color: {MUTE.name()};
+    font-size: 12px;
+}}
+QLabel#previewImage {{
+    background: {BG.name()};
+    border: 1px solid {LINE.name()};
+    border-radius: 8px;
+}}
+QLabel#overwriteNote {{
+    color: {P['WARN_FG']};
+    background: {P['WARN_BG']};
+    border-radius: 6px;
+    padding: 8px 12px;
+}}
+QFrame#presetRow {{
+    border-bottom: 1px solid {BG.name()};
+}}
+QFrame#presetRow[current="true"] {{
+    background: {BLUE_SOFT.name()};
+}}
+QFrame#presetList {{
+    border: 1px solid {LINE.name()};
+    border-radius: 8px;
+}}
+QPushButton#dangerButton {{
+    color: {RED.name()};
+}}
+QGroupBox {{
+    border: 1px solid {LINE.name()};
+    border-radius: 8px;
+    margin-top: 10px;
+    padding: 10px 14px;
+}}
+QGroupBox::title {{
+    subcontrol-origin: margin;
+    left: 10px;
+    padding: 0 4px;
+    color: {MUTE.name()};
+}}
+QLabel#coordLabel {{
+    font-family: Consolas, monospace;
+    font-size: 15px;
+    font-weight: 700;
+}}
+"""
+
+
+def apply(app) -> None:
+    """アプリ全体（メイン画面・ダイアログ・地図のウィンドウ）に配色を当てる。"""
+    app.setStyle("Fusion")  # Windows の標準の見た目だと、ダークの配色が一部に効かないため
+    app.setStyleSheet(STYLESHEET)
+
+
+def bar_style(state: str) -> str:
+    """状態ごとのバーの色（QProgressBar に個別に設定する）。"""
+    return f"QProgressBar::chunk {{ background: {BAR_COLORS.get(state, BLUE.name())}; border-radius: 4px; }}"
