@@ -37,6 +37,13 @@ def _label(text: str = "", cls: str = "", wrap: bool = False) -> QLabel:
     return label
 
 
+def _field_label(text: str) -> QLabel:
+    """入力欄の左のラベル。右寄せにして入力欄に近づける。"""
+    label = _label(text, "fieldLabel")
+    label.setAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
+    return label
+
+
 class StepCard(QFrame):
     """ステップのカード。run_requested は実行ボタンが押されたとき。"""
 
@@ -97,9 +104,9 @@ class StepCard(QFrame):
         self.body.setObjectName("cardBody")
         middle = QWidget()
         self.grid = QGridLayout()
-        self.grid.setHorizontalSpacing(8)
+        self.grid.setHorizontalSpacing(10)
         self.grid.setVerticalSpacing(6)
-        self.grid.setColumnMinimumWidth(0, 130)
+        self.grid.setColumnMinimumWidth(0, 140)  # どのカードもラベルの右端（入力欄の左端）をそろえる
         self.grid.setColumnStretch(1, 1)
         self.notice = _label("", "notice", wrap=True)
         self.notice.hide()
@@ -186,11 +193,11 @@ class StepCard(QFrame):
         """入力欄を1行足す。保存した値と違うときは、下に「保存した値に戻す」を出す。"""
         row = self._row
         if isinstance(field, FolderField):
-            self.grid.addWidget(_label(field.label, "fieldLabel"), row, 0)
+            self.grid.addWidget(_field_label(field.label), row, 0)
             self.grid.addWidget(field.edit, row, 1)
             self.grid.addWidget(field.browse, row, 2)
         elif isinstance(field, TextField):
-            self.grid.addWidget(_label(field.label, "fieldLabel"), row, 0)
+            self.grid.addWidget(_field_label(field.label), row, 0)
             box = QHBoxLayout()
             box.addWidget(field.edit)
             if field.hint:
@@ -198,7 +205,7 @@ class StepCard(QFrame):
             box.addStretch(1)
             self.grid.addLayout(box, row, 1, 1, 2)
         elif field.label and field.widgets and not field.widgets[0].inherits("QCheckBox"):
-            self.grid.addWidget(_label(field.label, "fieldLabel"), row, 0)
+            self.grid.addWidget(_field_label(field.label), row, 0)
             box = QHBoxLayout()
             for w in field.widgets:
                 box.addWidget(w)
@@ -252,7 +259,7 @@ class StepCard(QFrame):
     def add_widget_row(self, label: str, widget: QWidget) -> None:
         """入力欄以外のもの（ラジオボタンなど）を1行足す。"""
         if label:
-            self.grid.addWidget(_label(label, "fieldLabel"), self._row, 0)
+            self.grid.addWidget(_field_label(label), self._row, 0)
         self.grid.addWidget(widget, self._row, 1, 1, 2)
         self._row += 1
 
