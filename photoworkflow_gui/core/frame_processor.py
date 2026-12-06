@@ -906,6 +906,7 @@ def run_frame_processing(target_dir: Path, yaml_config: str, app_config=None) ->
             console.item(f"作成済みのため飛ばした写真: {processor.last_skipped} 枚"
                          "（すべて作り直す場合は config.json の frame.overwrite_existing を true に）")
         console.step_end(TITLE, started)
+        console.report(created=success_count, skipped=processor.last_skipped)
         # 新しく作る写真が無く、すべて作成済みだった場合も、やるべきことは済んでいるので成功とする
         return success_count > 0 or processor.last_skipped > 0
 

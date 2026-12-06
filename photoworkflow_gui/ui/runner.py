@@ -21,6 +21,8 @@ class SignalSink(QObject):
     line_written = Signal(str)
     progress_changed = Signal(str, int, int, str)
     progress_ended = Signal(str)
+    reported = Signal(dict)
+    log_record = Signal(str, str)   # (warning / error, 文)
 
     def line(self, text: str) -> None:
         self.line_written.emit(text)
@@ -30,6 +32,9 @@ class SignalSink(QObject):
 
     def progress_end(self, label: str) -> None:
         self.progress_ended.emit(label)
+
+    def report(self, values: dict) -> None:
+        self.reported.emit(values)
 
 
 class QtLogHandler(logging.Handler):
@@ -45,8 +50,8 @@ class QtLogHandler(logging.Handler):
         except Exception:  # noqa: BLE001 ログの失敗で処理を止めない
             self.handleError(record)
             return
-        style = "error" if record.levelno >= logging.ERROR else "warning"
-        self._sink.line(console.paint(text, style) if console.color_enabled() else text)
+        level = "error" if record.levelno >= logging.ERROR else "warning"
+        self._sink.log_record.emit(level, text)
 
 
 class _StepWorker(QObject):

@@ -395,6 +395,7 @@ def run_gpx_import(from_camera_dir: Path, config: Optional[Any] = None) -> bool:
         return False
 
     _print_summary(options, result, started)
+    console.report(new=len(result.copied), failed=len(result.failed), conflicts=len(result.conflicts))
     if result.failed:
         console.warning(f"{len(result.failed)} 件の GPX をコピーできませんでした。次回また取り込みます。")
         return False

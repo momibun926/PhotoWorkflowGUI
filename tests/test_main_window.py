@@ -1,113 +1,138 @@
-"""メインウィンドウの確認: 路線図での切り替え、設定の読み込み、ステップの実行。"""
+"""メイン画面の確認: 6枚のカード、設定の読み込み、欄の変更、ステップの実行。"""
 
 import json
 
-from PySide6.QtCore import QPoint, Qt
+from conftest import requires_exiftool, write_jpeg
 
 from photoworkflow_gui.core.steps import STEPS
 from photoworkflow_gui.ui.main_window import MainWindow
 
 
-def _write_config(tmp_path, **dirs):
+def _write_config(tmp_path, **extra):
     data = {
         "directories": {
             "base": str(tmp_path / "base"),
             "from_camera": str(tmp_path / "from_camera"),
             "to_note": str(tmp_path / "to_note"),
-            **dirs,
         },
         "external_tools": {"exiftool": "exiftool", "flame_config": "standard.yaml"},
-        "copy_targets": [],
+        "copy_targets": [{"name": "to_amazon", "path": str(tmp_path / "to_amazon")}],
     }
+    data.update(extra)
     path = tmp_path / "config.json"
     path.write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
     return path
 
 
-def test_main_window_shows_all_steps(qtbot):
+def test_six_cards_in_order(qtbot):
     window = MainWindow(load_config=False)
     qtbot.addWidget(window)
 
-    assert len(STEPS) == 6
-    assert window.pages.count() == len(STEPS)
-    assert window.current_step().key == "gpx_import"
-
-
-def test_select_step_switches_page(qtbot):
-    window = MainWindow(load_config=False)
-    qtbot.addWidget(window)
-
-    window.select_step(5)
-    assert window.route_map.current_index() == 5
-    assert window.current_step().key == "frame"
-
-
-def test_click_station_on_route_map(qtbot):
-    window = MainWindow(load_config=False)
-    qtbot.addWidget(window)
-    window.show()
-    qtbot.waitExposed(window)
-
-    center = window.route_map.station_center(3).toPoint()
-    qtbot.mouseClick(window.route_map, Qt.MouseButton.LeftButton, pos=QPoint(center))
-    assert window.current_step().key == "copy"
+    assert list(window.cards) == [s.key for s in STEPS]
+    titles = [c.step.short_label for c in window.cards.values()]
+    assert titles == ["位置情報ファイル取り込み", "位置情報書き込み", "手動GPS情報付与",
+                      "写真整理・コピー", "EXIF抽出・書き出し", "フレーム付与"]
+    assert window.cards["manual_gps"].run_button.text() == "地図で開く"
 
 
 def test_missing_config_disables_run(qtbot, tmp_path):
     window = MainWindow(config_path=tmp_path / "nothing.json")
     qtbot.addWidget(window)
 
-    assert window.ctx is None
-    assert "見つかりません" in window.log_view.toPlainText()
-    assert all(not p.run_button.isEnabled() for p in window.step_pages.values())
+    assert window.config is None
+    assert "見つかりません" in window.log_panel.text()
+    assert all(not c.run_button.isEnabled() for c in window.cards.values())
 
 
-def test_config_loaded_counts_and_buttons(qtbot, tmp_path):
+def test_fields_show_config_values_and_changes(qtbot, tmp_path):
     (tmp_path / "from_camera").mkdir()
-    (tmp_path / "from_camera" / "a.jpg").write_bytes(b"")
-    (tmp_path / "from_camera" / "b.nef").write_bytes(b"")
-    (tmp_path / "from_camera" / "c.gpx").write_text("")
     window = MainWindow(config_path=_write_config(tmp_path))
     qtbot.addWidget(window)
+    window.wait_for_scan()
 
-    assert window.ctx is not None
-    assert "JPEG 1・RAW 1・GPX 1" in window.counts_label.text()
-    assert window.step_pages["copy"].run_button.isEnabled()
-    # 手動GPS付与は「写真を読み込む」ボタンになる
-    assert window.step_pages["manual_gps"].run_button.isEnabled()
-    assert window.step_pages["manual_gps"].run_button.text() == "写真を読み込む"
+    copy = window.cards["copy"]
+    values = copy.overrides()
+    assert values["directories.from_camera"] == str(tmp_path / "from_camera")
+    assert values["copy_targets.0.path"] == str(tmp_path / "to_amazon")
+    assert values["copy.trash_sources"] is True
+    assert not window.unsaved_badge.isVisibleTo(window)
+
+    # 5 の元フォルダだけを変えると、そのカードだけが変わり「変更あり」になる
+    exif = window.cards["exif_export"]
+    exif.fields[0].set_value(str(tmp_path / "blog"))
+    assert exif.fields[0].is_changed()
+    assert window.unsaved_badge.isVisibleTo(window)
+    assert window.cards["frame"].overrides()["directories.to_note"] == str(tmp_path / "to_note")
+    exif.fields[0].revert()
+    assert not window.unsaved_badge.isVisibleTo(window)
 
 
 def test_steps_needing_source_are_disabled_without_from_camera(qtbot, tmp_path):
     window = MainWindow(config_path=_write_config(tmp_path))
     qtbot.addWidget(window)
 
-    assert not window.step_pages["gps_tag"].run_button.isEnabled()
-    assert window.step_pages["exif_export"].run_button.isEnabled()
-    assert "単独で実行できます" in window.counts_label.text()
+    assert not window.cards["gps_tag"].run_button.isEnabled()
+    assert "取り込み元フォルダがありません" in window.cards["gps_tag"].notice.text()
+    assert window.cards["exif_export"].run_button.isEnabled()
+    # 次に実行できるカードを青枠にする
+    assert window.cards["exif_export"].property("next") is True
 
 
-def test_run_step_in_thread_shows_output_in_log(qtbot, tmp_path):
-    """GPX取り込み（source_dir 未設定なら何もしない）を実行し、表示がログ欄に出ることを確かめる。"""
-    (tmp_path / "from_camera").mkdir()
+@requires_exiftool
+def test_run_copy_keeps_sources_when_chosen(qtbot, tmp_path):
+    src = tmp_path / "from_camera"
+    src.mkdir()
+    write_jpeg(src / "a.jpg", DateTimeOriginal="2026:12:01 10:00:00")
     window = MainWindow(config_path=_write_config(tmp_path))
     qtbot.addWidget(window)
-    step = STEPS[0]
+    window.wait_for_scan()
 
-    with qtbot.waitSignal(window.runner.finished, timeout=10000) as blocker:
-        assert window.run_step(step)
-        assert not window.step_pages["copy"].run_button.isEnabled()  # 実行中は他も押せない
-    finished_step, ok = blocker.args
-    assert finished_step.key == "gpx_import"
-    text = window.log_view.toPlainText()
-    assert "【開始】GPX取り込み" in text
-    assert window.step_pages["gpx_import"].status_label.text() in ("完了", "失敗")
-    assert window.step_pages["copy"].run_button.isEnabled()
+    card = window.cards["copy"]
+    card.fields[-1].set_value(False)   # コピー後の元ファイル: そのまま残す
+    with qtbot.waitSignal(window.runner.finished, timeout=20000):
+        assert window.run_step("copy")
+        assert not window.cards["frame"].run_button.isEnabled()  # 実行中は他を押せない
+
+    assert (tmp_path / "to_note" / "a.jpg").exists()
+    assert (tmp_path / "to_amazon" / "a.jpg").exists()
+    assert (src / "a.jpg").exists()   # 残っている
+    assert card.state == "done"
+    assert card.kv["jpeg"].text() == "1 / 1"
+    assert card.kv["trashed"].text() == "残しました"
+    assert "[4] 写真整理・コピー" in window.log_panel.text() and "完了（JPEG 1・RAW 0）" in window.log_panel.text()
+    assert "【開始】写真整理・コピー" in window.detail_dialog.view.toPlainText()
+    assert card.run_button.text() == "もう一度実行"
 
 
-def test_append_log(qtbot):
-    window = MainWindow(load_config=False)
+@requires_exiftool
+def test_run_exif_export_with_changed_folder(qtbot, tmp_path):
+    blog = tmp_path / "blog"
+    blog.mkdir()
+    write_jpeg(blog / "x.jpg", Model="NIKON Z 6_3")
+    window = MainWindow(config_path=_write_config(tmp_path))
     qtbot.addWidget(window)
+    window.wait_for_scan()
 
-    window.append_log("テスト")
-    assert "テスト" in window.log_view.toPlainText()
+    card = window.cards["exif_export"]
+    card.fields[0].set_value(str(blog))
+    with qtbot.waitSignal(window.runner.finished, timeout=20000):
+        assert window.run_step("exif_export")
+    assert (blog / "exif_data" / "exif_list.tsv").exists()
+    assert card.kv["written"].text() == "1"
+    assert window.open_tsv_button.isEnabled()
+
+
+@requires_exiftool
+def test_gps_counts_shown_for_cards_2_and_3(qtbot, tmp_path):
+    src = tmp_path / "from_camera"
+    src.mkdir()
+    write_jpeg(src / "a.jpg")
+    write_jpeg(src / "b.jpg", GPSLatitude="35.0", GPSLatitudeRef="N", GPSLongitude="135.0", GPSLongitudeRef="E")
+    window = MainWindow(config_path=_write_config(tmp_path))
+    qtbot.addWidget(window)
+    qtbot.waitUntil(lambda: window.cards["gps_tag"].kv["targets"].text() == "2", timeout=20000)
+
+    assert window.cards["gps_tag"].kv["with"].text() == "1"
+    assert window.missing_link.text() == "1 → 手動で付ける"
+    assert window.target_missing.text() == "位置情報なし（1）"
+    assert window.cards["manual_gps"].kv["remaining"].text() == "1"

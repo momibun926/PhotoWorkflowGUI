@@ -1,4 +1,4 @@
-"""手動GPS情報付与（駅3）の画面。
+"""手動GPS情報付与（ステップ3）の画面。
 
 左に写真のサムネイル一覧（GPS の有無のバッジ付き）、右に地図。
 地図をクリックするか住所を検索して位置を選び、選んだ写真に書き込む。
@@ -34,9 +34,9 @@ logger = logging.getLogger(__name__)
 
 #: GPS の状態ごとのバッジ（文字, 色）。色は画面設計の配色に合わせる
 GPS_BADGES = {
-    GPS_YES: ("GPS", "#111111"),
-    GPS_NO: ("GPSなし", theme.RED.name()),
-    GPS_UNKNOWN: ("GPS ?", theme.MUTE.name()),
+    GPS_YES: ("GPS", "#166534"),
+    GPS_NO: ("GPSなし", "#b45309"),
+    GPS_UNKNOWN: ("GPS ?", theme.SUBTLE.name()),
 }
 
 ROLE_PATH = Qt.ItemDataRole.UserRole          # ファイルのパス
@@ -73,7 +73,8 @@ class ManualGpsPanel(QWidget):
         self.browser = None  # 地図は最初に読み込むときに作る（起動を軽くするため）
 
         # 左: 状態とサムネイル一覧
-        self.status_lbl = QLabel("「写真を読み込む」で取り込み元の写真を並べます。")
+        self.only_missing = False
+        self.status_lbl = QLabel("写真を読み込んでいます…")
         self.status_lbl.setProperty("class", "mute")
         self.pbar = QProgressBar()
         self.pbar.setFixedHeight(8)
@@ -121,10 +122,12 @@ class ManualGpsPanel(QWidget):
         self.coord_lbl = QLabel("緯度: --　経度: --")
         self.coord_lbl.setObjectName("coordLabel")
         self.save_btn = QPushButton("選んだ写真に位置を書き込む")
-        self.save_btn.setObjectName("runButton")
+        self.save_btn.setObjectName("primaryButton")
         self.save_btn.clicked.connect(self.start_writing)
         bottom = QHBoxLayout()
-        bottom.addWidget(QLabel("地図をクリックするか、地図の左上で住所を検索して位置を選びます。写真はダブルクリックで大きく表示します。"), 1)
+        guide = QLabel("地図をクリックするか、地図の左上で住所を検索して位置を選びます。写真はダブルクリックで大きく表示します。")
+        guide.setWordWrap(True)
+        bottom.addWidget(guide, 1)
         bottom.addWidget(self.coord_lbl)
         bottom.addSpacing(12)
         bottom.addWidget(self.save_btn)
@@ -164,12 +167,13 @@ class ManualGpsPanel(QWidget):
     def is_busy(self) -> bool:
         return bool((self.loader and self.loader.isRunning()) or (self.writer and self.writer.isRunning()))
 
-    def load_folder(self, directory: str, config: Any = None) -> None:
-        """フォルダの写真を読み込んで一覧に並べる。"""
+    def load_folder(self, directory: str, config: Any = None, only_missing: bool = False) -> None:
+        """フォルダの写真を読み込んで一覧に並べる。only_missing なら位置情報のない写真だけを並べる。"""
         if self.writer and self.writer.isRunning():
             return
         self.stop_loading()
         self.config = config
+        self.only_missing = only_missing
         self._ensure_map()
         self.list_widget.clear()
         self.items_by_path = {}
@@ -192,6 +196,8 @@ class ManualGpsPanel(QWidget):
         self.pbar.setMaximum(total)
         self.pbar.setValue(current)
         self.status_lbl.setText(f"読み込み中 ({current}/{total}): {filename}")
+        if self.only_missing and gps_info["state"] == GPS_YES:
+            return
         path = os.path.join(self.current_dir, filename)
         item = QListWidgetItem(filename)
         item.setData(ROLE_PATH, path)
@@ -209,7 +215,8 @@ class ManualGpsPanel(QWidget):
         if count == 0:
             text = "対象の写真がありません。"
         else:
-            text = f"{count} 枚（GPSあり {n_yes}・GPSなし {n_no}"
+            shown = "位置情報のない写真だけ表示" if self.only_missing else f"{count} 枚"
+            text = f"{shown}（GPSあり {n_yes}・GPSなし {n_no}"
             text += f"・判定できず {n_unknown}）" if n_unknown else "）"
         self.status_lbl.setText(text)
         self._update_buttons()
@@ -243,8 +250,8 @@ class ManualGpsPanel(QWidget):
         if pix is not None and not pix.isNull():
             painter.drawPixmap((size - pix.width()) // 2, (size - pix.height()) // 2, pix)
         else:
-            painter.fillRect(8, 8, size - 16, size - 16, theme.ZONE_FROM_CAMERA)
-            painter.setPen(theme.MUTE)
+            painter.fillRect(8, 8, size - 16, size - 16, theme.BG)
+            painter.setPen(theme.SUBTLE)
             painter.drawText(canvas.rect(), Qt.AlignmentFlag.AlignCenter, "プレビューなし")
         label, color = GPS_BADGES[state]
         font = QFont()

@@ -7,13 +7,15 @@ input() やメニューを使わずに呼べる形にしたもの。画面（ui/
 画面に流すには、実行の前に console.set_sink() で出力先を設定しておく。
 """
 
+import copy
 import logging
 from dataclasses import dataclass, field
+from datetime import datetime
 from pathlib import Path
-from typing import Callable, Dict, List, Optional
+from typing import Any, Callable, Dict, List, Mapping, Optional
 
 from . import console
-from .config_manager import ConfigManager
+from .config_manager import ConfigManager, _to_namespace
 from .exif_exporter import export_exif
 from .frame_processor import run_frame_processing
 from .gps_tagger import apply_gps_tags
@@ -61,8 +63,8 @@ class SourceCounts:
     gpx: int = 0
 
 
-def load_context(config_path: Optional[Path] = None) -> WorkflowContext:
-    """config.json を読んで実行の状態を作る。
+def load_config(config_path: Optional[Path] = None) -> ConfigManager:
+    """config.json を読む。
 
     Args:
         config_path: 設定ファイル。None なら CUI 版と同じくアプリのフォルダ → カレントディレクトリの順に探す
@@ -70,10 +72,65 @@ def load_context(config_path: Optional[Path] = None) -> WorkflowContext:
         ConfigError: 設定ファイルがない・形式が正しくない・必要なキーがない
     """
     try:
-        config = ConfigManager(config_path)
+        return ConfigManager(config_path)
     except (FileNotFoundError, ValueError) as e:
         raise ConfigError(str(e)) from e
 
+
+def load_context(config_path: Optional[Path] = None) -> WorkflowContext:
+    """config.json を読んで実行の状態を作る（ConfigError は load_config と同じ）。"""
+    return context_from_config(load_config(config_path))
+
+
+#: 画面で変えられる設定のうち、config.json に元々なくてもよいもの（GUI 版で足した設定）の既定値
+GUI_DEFAULTS: Dict[str, Any] = {
+    "copy.trash_sources": True,   # 写真整理・コピーのあと、コピーできた元のファイルをゴミ箱へ移すか
+}
+
+
+def config_value(config: ConfigManager, key: str) -> Any:
+    """ドット区切りのキーの値。copy_targets.<番号>.path のようにリストの位置も指定できる。"""
+    value: Any = config.config
+    try:
+        for k in key.split("."):
+            value = value[int(k)] if isinstance(value, list) else value[k]
+        return value
+    except (KeyError, IndexError, TypeError, ValueError):
+        return GUI_DEFAULTS.get(key)
+
+
+def with_overrides(config: ConfigManager, overrides: Mapping[str, Any]) -> ConfigManager:
+    """設定の一部を画面で変えた値に置き換えた写しを作る（元の設定もファイルも変えない）。
+
+    Args:
+        overrides: ドット区切りのキー → 値（例: {"directories.to_note": "D:/blog"}）
+    """
+    new = copy.copy(config)
+    data = copy.deepcopy(config.config)
+    for key, value in overrides.items():
+        parts = key.split(".")
+        node: Any = data
+        for k in parts[:-1]:
+            if isinstance(node, list):
+                node = node[int(k)]
+            else:
+                node = node.setdefault(k, {})
+        last = parts[-1]
+        if isinstance(node, list):
+            node[int(last)] = value
+        else:
+            node[last] = value
+    new.config = data
+    new.namespace = _to_namespace(data)
+    return new
+
+
+def context_from_config(config: ConfigManager) -> WorkflowContext:
+    """設定から実行の状態を作る。
+
+    Raises:
+        ConfigError: 必要なキーがない
+    """
     try:
         from_camera_dir = config.get_directory("from_camera")
         to_note_dir = config.get_directory("to_note")
@@ -145,6 +202,7 @@ def _step_gps_tag(ctx: WorkflowContext) -> bool:
 
 
 def _step_copy(ctx: WorkflowContext) -> bool:
+    trash = config_value(ctx.config, "copy.trash_sources")
     return copy_and_organize_photos(
         jpeg_files=ctx.jpeg_files,
         nef_files=ctx.nef_files,
@@ -152,6 +210,7 @@ def _step_copy(ctx: WorkflowContext) -> bool:
         copy_targets=ctx.copy_target_dirs,
         base_dir=ctx.base_dir,
         config=ctx.config,
+        trash_sources=bool(True if trash is None else trash),
     )
 
 
@@ -204,3 +263,68 @@ def run_step(ctx: WorkflowContext, step: StepInfo) -> bool:
     console.message(f"{step.label}: {status}")
     logger.info("%s %s（GUI）", step.key, status)
     return ok
+
+
+# ------------------------------------------------------------------
+# 画面のまとめ欄に出す数（実行しなくても数えられるもの）
+# ------------------------------------------------------------------
+@dataclass(frozen=True)
+class GpxSummary:
+    """フォルダにある GPX の数と、いちばん新しいもの。"""
+
+    count: int = 0
+    latest_name: str = ""
+    latest_date: str = ""
+
+
+def gpx_summary(folder: Path, config: Optional[ConfigManager] = None) -> GpxSummary:
+    """folder（取り込み先）にある GPX を数える。新しさはファイルの更新日時で決める。"""
+    if not folder.is_dir():
+        return GpxSummary()
+    exts = config.get_file_extensions()["gpx"] if config is not None else {".gpx"}
+    files = [p for p in folder.iterdir() if p.is_file() and p.suffix.lower() in exts]
+    if not files:
+        return GpxSummary()
+    latest = max(files, key=lambda p: p.stat().st_mtime)
+    date = datetime.fromtimestamp(latest.stat().st_mtime).strftime("%Y-%m-%d")
+    return GpxSummary(count=len(files), latest_name=latest.name, latest_date=date)
+
+
+@dataclass(frozen=True)
+class GpsSummary:
+    """フォルダの写真のうち、位置情報があるもの・ないもの。"""
+
+    total: int = 0
+    with_gps: int = 0
+    without_gps: int = 0
+    unknown: int = 0
+
+
+def gps_summary(folder: Path, config: Optional[ConfigManager] = None) -> GpsSummary:
+    """folder の写真（JPEG・RAW）の位置情報の有無を exiftool でまとめて調べる。写真が多いと数秒かかる。"""
+    from .exiftool_client import ExifToolClient
+
+    if not folder.is_dir():
+        return GpsSummary()
+    if config is not None:
+        ext_map = config.get_file_extensions()
+        exts = set(ext_map["jpeg"]) | set(ext_map["raw"])
+    else:
+        from . import constants
+
+        exts = set(constants.JPEG_EXTENSIONS) | set(constants.RAW_EXTENSIONS)
+    names = [p.name.lower() for p in folder.iterdir() if p.is_file() and p.suffix.lower() in exts]
+    if not names:
+        return GpsSummary()
+    meta = ExifToolClient(config=config).get_gps_orientation_batch(
+        folder, extensions=sorted(e.lstrip(".") for e in exts))
+    with_gps = without = unknown = 0
+    for name in names:
+        m = meta.get(name)
+        if m is None:
+            unknown += 1
+        elif m.get("lat") is not None and m.get("lng") is not None:
+            with_gps += 1
+        else:
+            without += 1
+    return GpsSummary(total=len(names), with_gps=with_gps, without_gps=without, unknown=unknown)

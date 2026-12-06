@@ -276,6 +276,9 @@ def export_exif(target_dir: Path, tsv_filename: str = "exif_summary.tsv", config
     else:
         console.error(result.error)
     console.step_end(TITLE, started)
+    console.report(read=result.read, written=result.written,
+                   output_dir=str(result.output_dir) if result.output_dir else "",
+                   tsv_path=str(result.tsv_path) if result.tsv_path else "")
     return result
 
 

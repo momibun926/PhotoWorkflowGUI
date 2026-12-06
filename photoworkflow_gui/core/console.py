@@ -54,6 +54,9 @@ class ConsoleSink(Protocol):
     def progress_end(self, label: str) -> None:
         """label の処理が終わった（完了・中断どちらも）。"""
 
+    def report(self, values: dict) -> None:
+        """ステップの結果の数値（画面のまとめ欄に出すもの）。"""
+
 
 #: 表示の出力先。None ならターミナル（print）
 _sink: Optional[ConsoleSink] = None
@@ -64,6 +67,12 @@ def set_sink(sink: Optional[ConsoleSink]) -> None:
     global _sink, _color_enabled
     _sink = sink
     _color_enabled = None
+
+
+def report(**values) -> None:
+    """ステップの結果の数値を出力先（GUI のまとめ欄）へ渡す。ターミナルでは何もしない。"""
+    if _sink is not None and hasattr(_sink, "report"):
+        _sink.report(dict(values))
 
 
 def _out(text: str = "", end: str = "\n") -> None:

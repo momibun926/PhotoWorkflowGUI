@@ -222,6 +222,7 @@ def copy_and_organize_photos(
     copy_targets: List[Path],
     base_dir: Path,
     config: Optional[Any] = None,
+    trash_sources: bool = True,
 ) -> bool:
     """写真を整理・コピーし、コピーできた元のファイルをゴミ箱へ移す。進み具合とまとめを画面に表示する。
 
@@ -231,6 +232,7 @@ def copy_and_organize_photos(
         copy_targets: JPEG の追加のコピー先（Amazon Photos 用フォルダなど。0件でもよい）
         base_dir: RAW を撮影日ごとに保存するフォルダ
         config: ConfigManager。exiftool のパスの取得に使う
+        trash_sources: False なら、コピーできた元のファイルもゴミ箱へ移さずそのまま残す（GUI 版で追加）
 
     Returns:
         すべてのファイルのコピーに成功したら True。1件でも失敗したら False
@@ -279,7 +281,9 @@ def copy_and_organize_photos(
 
     trashed = 0
     trash_failed: List[Path] = []
-    if not trash_available():
+    if not trash_sources:
+        logger.info("設定により、コピー後の元ファイルはそのまま残します")
+    elif not trash_available():
         trash_files(copied)  # ログに理由を残す
         console.warning("send2trash がインストールされていないため、ゴミ箱への移動をスキップします")
     elif copied:
@@ -302,12 +306,19 @@ def copy_and_organize_photos(
         console.item(f"撮影日不明      : {len(raw_result.unknown_date)} 件 → {base_dir / UNKNOWN_DATE_DIR} に保存"
                      "（手動で振り分けてください）")
         console.file_names(sorted(p.name for p in raw_result.unknown_date))
-    console.item(f"ゴミ箱移動完了 : {trashed}/{len(copied)} 件")
+    if trash_sources:
+        console.item(f"ゴミ箱移動完了 : {trashed}/{len(copied)} 件")
+    else:
+        console.item("元ファイル      : そのまま残しました（ゴミ箱へ移していません）")
     if trash_failed:
         console.item(f"ゴミ箱へ移せず  : {len(trash_failed)} 件（コピーは済んでいます。取り込み元に残っているので、"
                      "もう一度「写真整理・コピー」を実行すると移せます）")
         console.file_names(sorted(p.name for p in trash_failed))
     console.step_end(TITLE, started)
+    console.report(jpeg_copied=len(jpeg_result.copied), jpeg_total=len(jpeg_files),
+                   raw_copied=len(raw_result.copied), raw_total=len(nef_files),
+                   unknown_date=len(raw_result.unknown_date), failed=len(failed_files),
+                   trashed=trashed, trash_failed=len(trash_failed), trash_sources=trash_sources)
 
     logger.info("%s完了: JPEG=%d, RAW=%d, コピー失敗=%d, Trash=%d/%d",
                 TITLE, len(jpeg_files), len(nef_files), len(failed_files), trashed, len(copied))
