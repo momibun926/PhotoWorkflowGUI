@@ -72,9 +72,6 @@ QFrame#stepCard {{
     border: 1px solid {LINE.name()};
     border-radius: 10px;
 }}
-QFrame#stepCard[next="true"] {{
-    border: 2px solid {BLUE.name()};
-}}
 QWidget#cardBody {{
     border-top: 1px solid {BG.name()};
 }}
@@ -104,9 +101,6 @@ QLabel#stepNumber {{
     font-size: 20px;
     font-weight: 700;
     color: #9ca3af;
-}}
-QFrame#stepCard[next="true"] QLabel#stepNumber {{
-    color: {BLUE.name()};
 }}
 QPushButton#stepTitle {{
     font-size: 15px;

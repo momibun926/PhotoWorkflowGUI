@@ -104,7 +104,6 @@ class MainWindow(QMainWindow):
         self.current_preset: Optional[Preset] = None
         self.cards: Dict[str, StepCard] = {}
         self._running_key: Optional[str] = None
-        self._opened_next: Optional[str] = None
         self._map_written = 0
         self._scan_thread: Optional[QThread] = None
         self._scan_worker: Optional[_GpsScanWorker] = None
@@ -244,7 +243,6 @@ class MainWindow(QMainWindow):
                 item.widget().hide()  # 消えるまでの間、古いカードが残って見えないように
                 item.widget().deleteLater()
         self.cards = {}
-        self._opened_next = None
         builders = {
             "gpx_import": self._card_gpx_import,
             "gps_tag": self._card_gps_tag,
@@ -266,7 +264,6 @@ class MainWindow(QMainWindow):
         card = self.cards.get(key)
         if card is None:
             return
-        card.user_toggled = True
         card.set_expanded(True)
         QTimer.singleShot(0, lambda: self.scroll.ensureWidgetVisible(card, 0, 40))
 
@@ -832,7 +829,6 @@ class MainWindow(QMainWindow):
         self.save_as_button.setEnabled(has_config and not running)
         self.presets_button.setEnabled(has_config and not running)
         self.flow_button.setEnabled(has_config)
-        next_marked = False
         for key, card in self.cards.items():
             if self.config is None:
                 reason = self.config_error or "設定ファイルが読めていません。"
@@ -846,19 +842,6 @@ class MainWindow(QMainWindow):
             for f in card.fields:
                 for w in f.widgets:
                     w.setEnabled(not running)
-            is_next = (not next_marked and reason is None
-                       and card.state not in ("done", "attention", "running"))
-            card.set_next(is_next)
-            if is_next and key != self._opened_next:
-                # 次に実行するカードが変わったら、そのカードを開く。前に自動で開いたカードは、
-                # 利用者が開け閉めしていなければたたむ
-                previous = self.cards.get(self._opened_next) if self._opened_next else None
-                if previous is not None and not previous.user_toggled and previous.state != "running":
-                    previous.set_expanded(False)
-                self._opened_next = key
-                if not card.user_toggled:
-                    card.set_expanded(True)
-            next_marked = next_marked or is_next
         exif_dir = self._exif_dir() if self.config is not None else None
         self.open_tsv_button.setEnabled(bool(exif_dir and (exif_dir / EXIF_TSV_NAME).is_file()))
         self.open_exif_folder_button.setEnabled(bool(exif_dir and exif_dir.parent.is_dir()))

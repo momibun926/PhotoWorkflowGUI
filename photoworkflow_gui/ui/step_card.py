@@ -139,16 +139,13 @@ class StepCard(QFrame):
         layout.addWidget(self.body)
         self.setSizePolicy(QSizePolicy.Policy.Preferred, QSizePolicy.Policy.Maximum)
         self.expanded = True
-        self.user_toggled = False  # 利用者が開け閉めしたら、自動では開け閉めしない
         self.set_expanded(False)
         self.fields_changed.connect(self._update_changed_mark)
 
         self.set_state("idle")
-        self.set_next(False)
 
     # ---- 開閉 ----
     def _toggle(self) -> None:
-        self.user_toggled = True
         self.set_expanded(not self.expanded)
 
     def set_expanded(self, expanded: bool) -> None:
@@ -339,13 +336,3 @@ class StepCard(QFrame):
         self.progress_label.setText(f"{label} {current}/{total}　{name}")
         self.progress_label.show()
         self._update_summary()
-
-    def set_next(self, is_next: bool) -> None:
-        """次に実行するカードとして青い枠で目立たせる。"""
-        self.setProperty("next", is_next)
-        self.style().unpolish(self)
-        self.style().polish(self)
-        for child in self.findChildren(QLabel):
-            if child.objectName() == "stepNumber":
-                child.style().unpolish(child)
-                child.style().polish(child)

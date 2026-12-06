@@ -74,8 +74,6 @@ def test_steps_needing_source_are_disabled_without_from_camera(qtbot, tmp_path):
     assert not window.cards["gps_tag"].run_button.isEnabled()
     assert "取り込み元フォルダがありません" in window.cards["gps_tag"].notice.text()
     assert window.cards["exif_export"].run_button.isEnabled()
-    # 次に実行できるカードを青枠にする
-    assert window.cards["exif_export"].property("next") is True
 
 
 @requires_exiftool
@@ -138,13 +136,12 @@ def test_gps_counts_shown_for_cards_2_and_3(qtbot, tmp_path):
     assert window.cards["manual_gps"].kv["remaining"].text() == "1"
 
 
-def test_only_next_card_is_open_at_start(qtbot, tmp_path):
+def test_cards_start_folded(qtbot, tmp_path):
     window = MainWindow(config_path=_write_config(tmp_path))
     qtbot.addWidget(window)
     window.wait_for_scan()
 
-    opened = [k for k, c in window.cards.items() if c.expanded]
-    assert len(opened) == 1 and window.cards[opened[0]].property("next") is True
+    assert not any(c.expanded for c in window.cards.values())
     copy = window.cards["copy"]
     assert not copy.expanded
     copy.toggle_button.click()
