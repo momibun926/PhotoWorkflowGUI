@@ -44,6 +44,7 @@ from photoworkflow_gui.core.workflow import (
     with_overrides,
 )
 from photoworkflow_gui.ui import theme
+from photoworkflow_gui.ui.frame_preview import FramePreviewDialog
 from photoworkflow_gui.ui.folder_flow import FlowValues, FolderFlowDialog, frame_dir_name
 from photoworkflow_gui.ui.fields import CheckField, ChoiceField, FolderField, TextField
 from photoworkflow_gui.ui.log_panel import ERROR, INFO, WARNING, DetailLogDialog, LogPanel
@@ -54,7 +55,6 @@ from photoworkflow_gui.ui.step_card import StepCard
 logger = logging.getLogger(__name__)
 
 _ANSI_RE = re.compile(r"\033\[[0-9;]*m")
-NOT_YET = "次の段階で作ります"
 #: 設定の選択肢の先頭（保存した設定を使わず、config.json の値をそのまま使う）
 CONFIG_ITEM = "config.json の値"
 
@@ -348,8 +348,8 @@ class MainWindow(QMainWindow):
         card.add_field(FolderField("元フォルダ", "directories.to_note"))
         frame = ChoiceField("フレーム", "external_tools.flame_config", self._frame_options())
         preview = QPushButton("プレビュー")
-        preview.setEnabled(False)
-        preview.setToolTip(NOT_YET)
+        preview.setToolTip("元フォルダの写真に、選んだフレームを付けた見た目を見る（ファイルは作りません）")
+        preview.clicked.connect(lambda: self.show_frame_preview())
         frame.widgets.append(preview)
         card.add_field(frame)
         card.add_field(CheckField("作成済みの写真も作り直す", "frame.overwrite_existing"))
@@ -503,6 +503,28 @@ class MainWindow(QMainWindow):
         elif self.current_preset is not None:
             self.current_preset = self.store.find(self.current_preset.name) or self.current_preset
         self._fill_preset_combo()
+
+    # ------------------------------------------------------------------
+    # フレームのプレビュー
+    # ------------------------------------------------------------------
+    @Slot()
+    def show_frame_preview(self) -> Optional[FramePreviewDialog]:
+        """6 フレーム付与のカードの元フォルダの写真で、フレームのプレビューを開く。"""
+        card = self.cards.get("frame")
+        if card is None or self.config is None:
+            return None
+        values = card.overrides()
+        folder = values.get("directories.to_note")
+        frame_field = next(f for f in card.fields if f.key == "external_tools.flame_config")
+        options = [(frame_field.combo.itemText(i), frame_field.combo.itemData(i))
+                   for i in range(frame_field.combo.count())]
+        dialog = FramePreviewDialog(options, values.get("external_tools.flame_config"),
+                                    Path(folder) if folder else None, self.config, self)
+        dialog.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose)
+        dialog.use_frame.connect(frame_field.set_value)
+        dialog.show()
+        self._preview_dialog = dialog
+        return dialog
 
     # ------------------------------------------------------------------
     # フォルダの流れ（説明用）
@@ -796,8 +818,7 @@ class MainWindow(QMainWindow):
             card.run_button.setEnabled(not running and reason is None)
             for f in card.fields:
                 for w in f.widgets:
-                    if w.toolTip() != NOT_YET:
-                        w.setEnabled(not running)
+                    w.setEnabled(not running)
             is_next = (not next_marked and reason is None
                        and card.state not in ("done", "attention", "running"))
             card.set_next(is_next)

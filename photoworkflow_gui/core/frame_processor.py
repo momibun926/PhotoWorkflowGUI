@@ -528,6 +528,22 @@ class ImageProcessor:
             # RGB 以外（CMYK・グレースケール等）は RGB に変換するため、元のプロファイルは使えない
             icc_profile = img.info.get("icc_profile") if img.mode in ("RGB", "RGBA", "RGBX") else None
             img = ImageOps.exif_transpose(img).convert("RGB")
+        canvas = self.compose(img, meta, path.name)
+
+        # ---- 保存 ----
+        out_path = self.output_path(path)
+        out_path.parent.mkdir(exist_ok=True, parents=True)
+        save_options = {
+            "quality": getattr(self.config.output, "quality", constants.JPEG_QUALITY),
+            "subsampling": getattr(self.config.output, "subsampling", constants.JPEG_SUBSAMPLING),
+        }
+        if icc_profile:
+            save_options["icc_profile"] = icc_profile
+        canvas.save(out_path, "JPEG", **save_options)
+        return out_path
+
+    def compose(self, img: Image.Image, meta: PhotoMetadata, name: str = "") -> Image.Image:
+        """RGB の画像 img にフレームと撮影データを付けた画像を返す（保存はしない。プレビューにも使う）。"""
 
         meta_dict = _SafeDict(asdict(meta))
         meta_dict["focal_length_text"] = self._focal_length_text(meta)
@@ -538,7 +554,7 @@ class ImageProcessor:
         # 比率で書いた長さの基準。scaling.basis が既定（long_side）なら写真の長辺
         long_side = self._scale_reference(w, h)
         if long_side != max(w, h):
-            logger.debug("基準の長さ: %d px（長辺 %d px、%s）", long_side, max(w, h), path.name)
+            logger.debug("基準の長さ: %d px（長辺 %d px、%s）", long_side, max(w, h), name)
 
         # ---- キャンバス（余白） ----
         m = self._compute_margins(w, h, long_side)
@@ -615,18 +631,7 @@ class ImageProcessor:
         self._draw_logo(canvas, main_fs, long_side, img_box, area, text_box, meta.make)
         for r in rows:
             draw.text((r["x"], r["y"]), r["text"], fill=r["color"], font=r["font"])
-
-        # ---- 保存 ----
-        out_path = self.output_path(path)
-        out_path.parent.mkdir(exist_ok=True, parents=True)
-        save_options = {
-            "quality": getattr(self.config.output, "quality", constants.JPEG_QUALITY),
-            "subsampling": getattr(self.config.output, "subsampling", constants.JPEG_SUBSAMPLING),
-        }
-        if icc_profile:
-            save_options["icc_profile"] = icc_profile
-        canvas.save(out_path, "JPEG", **save_options)
-        return out_path
+        return canvas
 
     def _process_one(self, path: Path, meta: PhotoMetadata, current: int, total: int, events: "FrameEvents") -> bool:
         """1枚を処理して結果を通知する。失敗しても例外は出さず False を返す（残りの写真を続けるため）。"""
