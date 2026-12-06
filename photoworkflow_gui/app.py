@@ -12,6 +12,8 @@ from photoworkflow_gui import __version__
 from photoworkflow_gui.core.logging_config import DEFAULT_LOG_FILE, setup_logging
 
 APP_NAME = "PhotoWorkflow"
+#: アプリのアイコン（タイトルバーとタスクバー）。元の図は app_icon.svg
+ICON_DIR = Path(__file__).resolve().parent / "resources"
 
 logger = logging.getLogger(__name__)
 
@@ -21,6 +23,29 @@ def parse_args(argv: Sequence[str]) -> argparse.Namespace:
     parser.add_argument("--config", type=Path, help="config.json のパス（省略するとアプリのフォルダから探す）")
     parser.add_argument("--version", action="version", version=f"%(prog)s {__version__}")
     return parser.parse_known_args(list(argv))[0]
+
+
+def app_icon():
+    """アプリのアイコン。Windows 用の .ico（大きさ違いが入っている）があればそれを使う。"""
+    from PySide6.QtGui import QIcon
+
+    for name in ("app_icon.ico", "app_icon.png"):
+        path = ICON_DIR / name
+        if path.is_file():
+            return QIcon(str(path))
+    return QIcon()
+
+
+def _set_windows_app_id() -> None:
+    """Windows のタスクバーに Python ではなくこのアプリのアイコンを出すため、アプリの ID を決める。"""
+    if sys.platform != "win32":
+        return
+    try:
+        import ctypes
+
+        ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID("PhotoWorkflow.GUI")
+    except Exception:  # noqa: BLE001  アイコンの見た目だけなので、失敗しても続ける
+        logger.debug("AppUserModelID を設定できませんでした", exc_info=True)
 
 
 def main(argv: Optional[Sequence[str]] = None) -> int:
@@ -38,8 +63,10 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     except ImportError:
         logger.warning("QtWebEngine を読み込めません（手動GPS付与の地図が使えません）")
 
+    _set_windows_app_id()
     app = QApplication(argv)
     app.setApplicationName(APP_NAME)
+    app.setWindowIcon(app_icon())
     app.setApplicationVersion(__version__)
 
     window = MainWindow(config_path=args.config, load_config=False)

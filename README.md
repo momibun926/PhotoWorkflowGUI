@@ -88,6 +88,7 @@ PhotoWorkflowGUI/
 │  │  ├─ presets.py         保存した設定（presets フォルダ）の読み書き
 │  │  ├─ console.py         処理の表示。set_sink() で GUI のログ欄へ流す
 │  │  └─ ...                gpx_importer / gps_tagger / photo_copier / exif_exporter / frame_processor など
+│  ├─ resources/            アプリのアイコン（app_icon.svg が元の図。png・ico は書き出したもの）
 │  └─ ui/                   画面
 │     ├─ main_window.py     メイン画面（上部・6つのカード・ログ欄）
 │     ├─ step_card.py       ステップのカード1枚（実行・入力欄・状態）

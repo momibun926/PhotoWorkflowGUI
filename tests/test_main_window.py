@@ -152,3 +152,11 @@ def test_cards_start_folded(qtbot, tmp_path):
     assert frame.changed_mark.isVisibleTo(frame)
     # 実行できない理由は、たたんだままでも見出しの行に出る
     assert "取り込み元フォルダがありません" in window.cards["gps_tag"].summary.text()
+
+
+def test_app_icon_files_exist(qtbot):
+    from photoworkflow_gui.app import ICON_DIR, app_icon
+
+    for name in ("app_icon.svg", "app_icon.png", "app_icon.ico"):
+        assert (ICON_DIR / name).is_file()
+    assert not app_icon().isNull()
