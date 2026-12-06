@@ -75,27 +75,46 @@ QFrame#stepCard {{
 QFrame#stepCard[next="true"] {{
     border: 2px solid {BLUE.name()};
 }}
-QWidget#cardLeft {{
-    border-right: 1px solid {BG.name()};
+QWidget#cardBody {{
+    border-top: 1px solid {BG.name()};
 }}
 QWidget#cardSide {{
     background: {SIDE.name()};
     border-left: 1px solid {BG.name()};
-    border-top-right-radius: 10px;
     border-bottom-right-radius: 10px;
+}}
+QToolButton#cardToggle {{
+    border: none;
+    padding: 2px;
+}}
+QLabel.summary {{
+    color: {MUTE.name()};
+    font-size: 12px;
+}}
+QLabel.changedMark {{
+    color: #92400e;
+    background: #fef3c7;
+    font-size: 11px;
+    font-weight: 700;
+    padding: 1px 8px;
+    border-radius: 9px;
 }}
 QLabel#stepNumber {{
     font-family: Inter, "Segoe UI", sans-serif;
-    font-size: 26px;
+    font-size: 20px;
     font-weight: 700;
     color: #9ca3af;
 }}
 QFrame#stepCard[next="true"] QLabel#stepNumber {{
     color: {BLUE.name()};
 }}
-QLabel#stepTitle {{
-    font-size: 16px;
+QPushButton#stepTitle {{
+    font-size: 15px;
     font-weight: 700;
+    border: none;
+    background: transparent;
+    text-align: left;
+    padding: 0;
 }}
 QLabel.fieldLabel, QLabel.sideLabel {{
     color: {MUTE.name()};
@@ -165,7 +184,7 @@ QPushButton#primaryButton:disabled {{
     color: #9ca3af;
 }}
 QPushButton#runButton {{
-    min-height: 44px;
+    min-height: 34px;
     border: none;
     border-radius: 8px;
     background: {BLUE.name()};

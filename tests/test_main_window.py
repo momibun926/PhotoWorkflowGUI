@@ -136,3 +136,22 @@ def test_gps_counts_shown_for_cards_2_and_3(qtbot, tmp_path):
     assert window.missing_link.text() == "1 → 手動で付ける"
     assert window.target_missing.text() == "位置情報なし（1）"
     assert window.cards["manual_gps"].kv["remaining"].text() == "1"
+
+
+def test_only_next_card_is_open_at_start(qtbot, tmp_path):
+    window = MainWindow(config_path=_write_config(tmp_path))
+    qtbot.addWidget(window)
+    window.wait_for_scan()
+
+    opened = [k for k, c in window.cards.items() if c.expanded]
+    assert len(opened) == 1 and window.cards[opened[0]].property("next") is True
+    copy = window.cards["copy"]
+    assert not copy.expanded
+    copy.toggle_button.click()
+    assert copy.expanded
+    # たたんだカードでも、変えた欄があれば見出しに「変更あり」を出す
+    frame = window.cards["frame"]
+    frame.fields[0].set_value(str(tmp_path / "x"))
+    assert frame.changed_mark.isVisibleTo(frame)
+    # 実行できない理由は、たたんだままでも見出しの行に出る
+    assert "取り込み元フォルダがありません" in window.cards["gps_tag"].summary.text()

@@ -1,7 +1,7 @@
 """メイン画面のステップのカード1枚。
 
-左: 番号・名前・実行ボタン / 中央: 入力欄 / 右: 状態（バッジ・バー・件数のまとめ）。
-画面レイアウト「写真整理ワークフロー 画面レイアウト」のメイン画面の1段に合わせている。
+見出しの行（開閉・番号・名前・ひとこと・状態・実行ボタン）はいつも見え、
+入力欄と件数のまとめは開いたときだけ見える（6枚を1画面に収めるため）。
 """
 
 from typing import Dict, List, Optional
@@ -15,6 +15,7 @@ from PySide6.QtWidgets import (
     QProgressBar,
     QPushButton,
     QSizePolicy,
+    QToolButton,
     QVBoxLayout,
     QWidget,
 )
@@ -49,67 +50,75 @@ class StepCard(QFrame):
         self.run_text = run_text
         self.fields: List[Field] = []
         self.kv: Dict[str, QLabel] = {}
+        self._kv_labels: Dict[str, str] = {}
         self.setObjectName("stepCard")
         self.setAccessibleName(f"{step.number} {step.short_label}")
 
-        # 左: 番号・名前・実行ボタン
-        left = QWidget()
-        left.setObjectName("cardLeft")
-        left.setFixedWidth(210)
+        # 見出しの行（いつも見える）: 開閉・番号・名前・ひとこと・状態・実行ボタン
+        header = QWidget()
+        header.setObjectName("cardHeader")
+        self.toggle_button = QToolButton()
+        self.toggle_button.setObjectName("cardToggle")
+        self.toggle_button.setAutoRaise(True)
+        self.toggle_button.setAccessibleName("詳しく表示")
+        self.toggle_button.clicked.connect(self._toggle)
         number = QLabel(str(step.number))
         number.setObjectName("stepNumber")
-        title = QLabel(step.short_label)
-        title.setObjectName("stepTitle")
-        title.setWordWrap(True)
-        head = QHBoxLayout()
-        head.setSpacing(8)
-        head.addWidget(number, 0, Qt.AlignmentFlag.AlignBaseline)
-        head.addWidget(title, 1, Qt.AlignmentFlag.AlignBaseline)
+        self.title_button = QPushButton(step.short_label)
+        self.title_button.setObjectName("stepTitle")
+        self.title_button.setFlat(True)
+        self.title_button.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.title_button.clicked.connect(self._toggle)
+        self.changed_mark = _label("変更あり", "changedMark")
+        self.changed_mark.hide()
+        self.summary = _label("", "summary")
+        self.summary.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred)
+        self.badge = QLabel()
+        self.badge.setObjectName("badge")
         self.run_button = QPushButton(run_text)
         self.run_button.setObjectName("runButton")
+        self.run_button.setFixedWidth(150)
         self.run_button.clicked.connect(self.run_requested)
-        left_box = QVBoxLayout(left)
-        left_box.setContentsMargins(16, 16, 16, 16)
-        left_box.setSpacing(10)
-        left_box.addLayout(head)
-        left_box.addWidget(self.run_button)
-        left_box.addStretch(1)
+        head = QHBoxLayout(header)
+        head.setContentsMargins(10, 8, 12, 8)
+        head.setSpacing(10)
+        head.addWidget(self.toggle_button)
+        head.addWidget(number)
+        head.addWidget(self.title_button)
+        head.addWidget(self.changed_mark)
+        head.addWidget(self.summary, 1)
+        head.addWidget(self.badge)
+        head.addWidget(self.run_button)
 
-        # 中央: 入力欄
+        # 開いたときだけ見える部分。中央: 入力欄 / 右: 進み具合と件数
+        self.body = QWidget()
+        self.body.setObjectName("cardBody")
         middle = QWidget()
         self.grid = QGridLayout()
         self.grid.setHorizontalSpacing(8)
-        self.grid.setVerticalSpacing(8)
-        self.grid.setColumnMinimumWidth(0, 140)
+        self.grid.setVerticalSpacing(6)
+        self.grid.setColumnMinimumWidth(0, 130)
         self.grid.setColumnStretch(1, 1)
         self.notice = _label("", "notice", wrap=True)
         self.notice.hide()
         middle_box = QVBoxLayout(middle)
-        middle_box.setContentsMargins(16, 16, 16, 16)
-        middle_box.setSpacing(8)
+        middle_box.setContentsMargins(16, 10, 16, 12)
+        middle_box.setSpacing(6)
         middle_box.addLayout(self.grid)
         middle_box.addWidget(self.notice)
         middle_box.addStretch(1)
         self._row = 0
 
-        # 右: 状態
         side = QWidget()
         side.setObjectName("cardSide")
         side.setFixedWidth(300)
-        self.badge = QLabel()
-        self.badge.setObjectName("badge")
-        status_row = QHBoxLayout()
-        status_row.addWidget(_label("状態", "sideLabel"))
-        status_row.addStretch(1)
-        status_row.addWidget(self.badge)
         self.bar = QProgressBar()
         self.bar.setTextVisible(False)
         self.progress_label = _label("", "hint")
         self.progress_label.hide()
         self.side_box = QVBoxLayout(side)
-        self.side_box.setContentsMargins(16, 16, 16, 16)
-        self.side_box.setSpacing(6)
-        self.side_box.addLayout(status_row)
+        self.side_box.setContentsMargins(16, 10, 16, 12)
+        self.side_box.setSpacing(4)
         self.side_box.addWidget(self.bar)
         self.side_box.addWidget(self.progress_label)
         self.kv_box = QVBoxLayout()
@@ -117,16 +126,57 @@ class StepCard(QFrame):
         self.side_box.addLayout(self.kv_box)
         self.side_box.addStretch(1)
 
-        layout = QHBoxLayout(self)
+        body_box = QHBoxLayout(self.body)
+        body_box.setContentsMargins(0, 0, 0, 0)
+        body_box.setSpacing(0)
+        body_box.addWidget(middle, 1)
+        body_box.addWidget(side)
+
+        layout = QVBoxLayout(self)
         layout.setContentsMargins(0, 0, 0, 0)
         layout.setSpacing(0)
-        layout.addWidget(left)
-        layout.addWidget(middle, 1)
-        layout.addWidget(side)
+        layout.addWidget(header)
+        layout.addWidget(self.body)
         self.setSizePolicy(QSizePolicy.Policy.Preferred, QSizePolicy.Policy.Maximum)
+        self.expanded = True
+        self.user_toggled = False  # 利用者が開け閉めしたら、自動では開け閉めしない
+        self.set_expanded(False)
+        self.fields_changed.connect(self._update_changed_mark)
 
         self.set_state("idle")
         self.set_next(False)
+
+    # ---- 開閉 ----
+    def _toggle(self) -> None:
+        self.user_toggled = True
+        self.set_expanded(not self.expanded)
+
+    def set_expanded(self, expanded: bool) -> None:
+        if expanded == self.expanded:
+            return
+        self.expanded = expanded
+        self.body.setVisible(expanded)
+        self.toggle_button.setArrowType(Qt.ArrowType.DownArrow if expanded else Qt.ArrowType.RightArrow)
+        self.toggle_button.setToolTip("たたむ" if expanded else "開いて入力欄を表示")
+        self._update_summary()
+
+    def _update_changed_mark(self) -> None:
+        self.changed_mark.setVisible(self.has_changes())
+
+    def _update_summary(self) -> None:
+        """見出しの行のひとこと。実行中は進み具合、実行できないときは理由、ほかは件数のまとめ。"""
+        color = theme.MUTE.name()
+        if self.state == "running" and self.progress_label.text():
+            text = self.progress_label.text()
+        elif self.notice.text():
+            text, color = self.notice.text(), theme.RED.name()
+        else:
+            parts = [f"{self._kv_labels[k]} {v.text()}" for k, v in self.kv.items()
+                     if v.text() not in ("", "–")]
+            text = "　".join(parts[:3])
+        self.summary.setText(text)
+        self.summary.setToolTip(text)
+        self.summary.setStyleSheet(f"color: {color};")
 
     # ---- 入力欄 ----
     def add_field(self, field: Field) -> Field:
@@ -220,6 +270,7 @@ class StepCard(QFrame):
     def set_notice(self, text: Optional[str]) -> None:
         self.notice.setText(text or "")
         self.notice.setVisible(bool(text))
+        self._update_summary()
 
     # ---- 右: まとめ ----
     def add_kv(self, name: str, label: str, value: str = "–") -> QLabel:
@@ -235,6 +286,7 @@ class StepCard(QFrame):
         box.addWidget(value_label)
         self.kv_box.addWidget(row)
         self.kv[name] = value_label
+        self._kv_labels[name] = label
         return value_label
 
     def add_kv_widget(self, label: str, widget: QWidget) -> None:
@@ -252,6 +304,7 @@ class StepCard(QFrame):
     def set_kv(self, name: str, value: str) -> None:
         if name in self.kv:
             self.kv[name].setText(value)
+            self._update_summary()
 
     # ---- 状態 ----
     def set_state(self, state: str, when: str = "") -> None:
@@ -270,6 +323,7 @@ class StepCard(QFrame):
         else:
             self.bar.setMaximum(100)
             self.bar.setValue(0 if state == "idle" else 100)
+            self.progress_label.setText("")
             self.progress_label.hide()
         # 実行し終えたカードは「もう一度実行」に
         done = state in ("done", "attention")
@@ -277,12 +331,14 @@ class StepCard(QFrame):
         self.run_button.setProperty("ghost", done)
         self.run_button.style().unpolish(self.run_button)
         self.run_button.style().polish(self.run_button)
+        self._update_summary()
 
     def show_progress(self, label: str, current: int, total: int, name: str) -> None:
         self.bar.setMaximum(max(total, 1))
         self.bar.setValue(current)
         self.progress_label.setText(f"{label} {current}/{total}　{name}")
         self.progress_label.show()
+        self._update_summary()
 
     def set_next(self, is_next: bool) -> None:
         """次に実行するカードとして青い枠で目立たせる。"""

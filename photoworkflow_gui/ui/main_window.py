@@ -10,7 +10,7 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any, Dict, Optional
 
-from PySide6.QtCore import QObject, Qt, QThread, QUrl, Signal, Slot
+from PySide6.QtCore import QObject, Qt, QThread, QTimer, QUrl, Signal, Slot
 from PySide6.QtGui import QAction, QCloseEvent, QDesktopServices, QKeySequence
 from PySide6.QtWidgets import (
     QButtonGroup,
@@ -23,6 +23,7 @@ from PySide6.QtWidgets import (
     QPushButton,
     QRadioButton,
     QScrollArea,
+    QSplitter,
     QVBoxLayout,
     QWidget,
 )
@@ -103,6 +104,7 @@ class MainWindow(QMainWindow):
         self.current_preset: Optional[Preset] = None
         self.cards: Dict[str, StepCard] = {}
         self._running_key: Optional[str] = None
+        self._opened_next: Optional[str] = None
         self._map_written = 0
         self._scan_thread: Optional[QThread] = None
         self._scan_worker: Optional[_GpsScanWorker] = None
@@ -123,19 +125,34 @@ class MainWindow(QMainWindow):
         self.page = QWidget()
         self.page.setObjectName("page")
         self.page_box = QVBoxLayout(self.page)
-        self.page_box.setContentsMargins(24, 20, 24, 20)
-        self.page_box.setSpacing(12)
+        self.page_box.setContentsMargins(24, 14, 24, 10)
+        self.page_box.setSpacing(8)
         self.cards_box = QVBoxLayout()
-        self.cards_box.setSpacing(12)
+        self.cards_box.setSpacing(8)
         self.page_box.addLayout(self.cards_box)
-        self.log_panel = LogPanel()
-        self.page_box.addWidget(self.log_panel)
         self.page_box.addStretch(1)
         self.scroll = QScrollArea()
         self.scroll.setObjectName("mainScroll")
         self.scroll.setWidgetResizable(True)
         self.scroll.setWidget(self.page)
-        outer.addWidget(self.scroll, 1)
+        # ログ欄は下に置き、境目をドラッグして高さを変えられるようにする（初めは低め）
+        self.log_panel = LogPanel()
+        self.log_panel.setMinimumHeight(90)
+        log_holder = QWidget()
+        log_holder.setObjectName("page")
+        log_box = QVBoxLayout(log_holder)
+        log_box.setContentsMargins(24, 0, 24, 12)
+        log_box.addWidget(self.log_panel)
+        self.splitter = QSplitter(Qt.Orientation.Vertical)
+        self.splitter.setObjectName("mainSplitter")
+        self.splitter.setChildrenCollapsible(False)
+        self.splitter.setHandleWidth(8)
+        self.splitter.addWidget(self.scroll)
+        self.splitter.addWidget(log_holder)
+        self.splitter.setStretchFactor(0, 1)
+        self.splitter.setStretchFactor(1, 0)
+        self.splitter.setSizes([10000, 130])
+        outer.addWidget(self.splitter, 1)
         self.setCentralWidget(central)
 
         self.sink.line_written.connect(self.detail_dialog.view.append_line)
@@ -227,6 +244,7 @@ class MainWindow(QMainWindow):
                 item.widget().hide()  # 消えるまでの間、古いカードが残って見えないように
                 item.widget().deleteLater()
         self.cards = {}
+        self._opened_next = None
         builders = {
             "gpx_import": self._card_gpx_import,
             "gps_tag": self._card_gps_tag,
@@ -242,6 +260,15 @@ class MainWindow(QMainWindow):
             self.cards[step.key] = card
             self.cards_box.addWidget(card)
         self._load_saved_values()
+
+    def open_card(self, key: str) -> None:
+        """カードを開いて、見える位置までスクロールする。"""
+        card = self.cards.get(key)
+        if card is None:
+            return
+        card.user_toggled = True
+        card.set_expanded(True)
+        QTimer.singleShot(0, lambda: self.scroll.ensureWidgetVisible(card, 0, 40))
 
     def _load_saved_values(self) -> None:
         """カードの欄に「保存した値」を入れる。config.json の値に、選んでいる設定の値を重ねる。"""
@@ -272,7 +299,7 @@ class MainWindow(QMainWindow):
         self.missing_link = QPushButton("–")
         self.missing_link.setObjectName("linkButton")
         self.missing_link.setCursor(Qt.CursorShape.PointingHandCursor)
-        self.missing_link.clicked.connect(lambda: self.scroll.ensureWidgetVisible(self.cards["manual_gps"]))
+        self.missing_link.clicked.connect(lambda: self.open_card("manual_gps"))
         card.add_kv_widget("位置情報なし", self.missing_link)
         return card
 
@@ -822,6 +849,15 @@ class MainWindow(QMainWindow):
             is_next = (not next_marked and reason is None
                        and card.state not in ("done", "attention", "running"))
             card.set_next(is_next)
+            if is_next and key != self._opened_next:
+                # 次に実行するカードが変わったら、そのカードを開く。前に自動で開いたカードは、
+                # 利用者が開け閉めしていなければたたむ
+                previous = self.cards.get(self._opened_next) if self._opened_next else None
+                if previous is not None and not previous.user_toggled and previous.state != "running":
+                    previous.set_expanded(False)
+                self._opened_next = key
+                if not card.user_toggled:
+                    card.set_expanded(True)
             next_marked = next_marked or is_next
         exif_dir = self._exif_dir() if self.config is not None else None
         self.open_tsv_button.setEnabled(bool(exif_dir and (exif_dir / EXIF_TSV_NAME).is_file()))

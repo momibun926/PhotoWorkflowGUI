@@ -54,7 +54,7 @@ class LogPanel(QFrame):
         self.view = QPlainTextEdit()
         self.view.setObjectName("summaryLog")
         self.view.setReadOnly(True)
-        self.view.setMinimumHeight(120)
+        self.view.setMinimumHeight(48)
 
         box = QVBoxLayout(self)
         box.setContentsMargins(16, 12, 16, 12)
