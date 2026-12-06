@@ -30,6 +30,8 @@ class StepInfo:
         confirm: 全ステップ実行のとき、実行前に「進む・スキップ・中断」を確認するか
         gui_plan: GUI でどうするか
         caption_alert: caption を赤で出すか（失敗すると全体を中断する駅）
+        abort_on_failure: 全ステップ実行のとき、失敗したら全体を中断するか
+        requires_source: 取り込み元フォルダ（from_camera）がないと実行できないか
     """
 
     number: int
@@ -44,6 +46,8 @@ class StepInfo:
     confirm: bool
     gui_plan: str
     caption_alert: bool = False
+    abort_on_failure: bool = False
+    requires_source: bool = True
 
 
 STEPS: Tuple[StepInfo, ...] = (
@@ -73,6 +77,7 @@ STEPS: Tuple[StepInfo, ...] = (
         confirm=False,
         gui_plan="付けられなかった写真をサムネイルで並べ、そのまま 3 へ",
         caption_alert=True,
+        abort_on_failure=True,
     ),
     StepInfo(
         3, "manual_gps", "手動GPS情報付与", "手動GPS付与", "地図・住所検索で選ぶ", FROM_CAMERA,
@@ -107,6 +112,7 @@ STEPS: Tuple[StepInfo, ...] = (
         ),
         confirm=True,
         gui_plan="書き出した一覧を開くボタン",
+        requires_source=False,
     ),
     StepInfo(
         6, "frame", "フレーム付与処理", "フレーム付与", "余白・撮影データ・ロゴ", TO_NOTE,
@@ -119,5 +125,14 @@ STEPS: Tuple[StepInfo, ...] = (
         ),
         confirm=True,
         gui_plan="YAML を選ぶと仕上がりをプレビュー",
+        requires_source=False,
     ),
 )
+
+
+def step_by_key(key: str) -> StepInfo:
+    """key からステップを探す。見つからなければ KeyError。"""
+    for step in STEPS:
+        if step.key == key:
+            return step
+    raise KeyError(key)

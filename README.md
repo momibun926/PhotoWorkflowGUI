@@ -4,13 +4,13 @@
 
 カメラから取り込んだ写真に位置情報を付け、RAW と JPEG を整理してコピーし、ブログ（note など）に載せるためのフレーム付き画像を作るまでの6つのステップを、ウィンドウの中で順に進められるようにすることを目指しています。
 
-> **今の状態:** 土台づくりの段階です。画面設計（路線図）に合わせたウィンドウは起動し、路線図の駅をクリックするとその駅の説明に切り替わりますが、処理はまだ動きません。
+> **今の状態:** 路線図の駅を選んで「実行」を押すと、その駅の処理が動きます（手動GPS情報付与だけは、地図画面を PySide6 で作り直すまで実行できません）。全ステップをまとめて実行する機能はまだありません。
 
 ## 動作環境
 
 - Windows
 - Python 3.12
-- [ExifTool](https://exiftool.org/)（処理を移したあとで必要になります）
+- [ExifTool](https://exiftool.org/)
 
 ## セットアップ
 
@@ -30,11 +30,24 @@ pip install -r requirements-dev.txt
 
 `Activate.ps1` の実行が止められる場合は、先に `Set-ExecutionPolicy -Scope CurrentUser RemoteSigned` を実行します。
 
+### 設定ファイル（config.json）
+
+CUI 版と同じ `config.json` を使います。
+
+- `config.example.json` を `config.json` という名前でコピーし、フォルダや exiftool のパスを書き換えます（Git の管理対象外）。
+- CUI 版の `config.json` をそのままコピーしても使えます。
+- 置き場所はこのフォルダ（`main.py` と同じ場所）です。別の場所のものは、メニューの「ファイル → 設定ファイルを開く」か、`python main.py --config パス` で選べます。
+- フレームのロゴは `logos` フォルダに置きます（`logos/README.md` 参照）。
+
 ## 起動
 
 ```powershell
 python main.py
 ```
+
+- 上の路線図で駅をクリックし、「実行」を押すとその駅の処理が動きます。処理中の表示は下のログ欄に、進み具合は駅の画面のバーに出ます。
+- 路線図の上に、取り込み元（from_camera）の JPEG・RAW・GPX の件数が出ます。実行のたびに数え直します。
+- 詳しい記録は CUI 版と同じく `photo_organizer.log` に残ります。
 
 または `python -m photoworkflow_gui` でも起動できます。
 
@@ -57,20 +70,28 @@ PhotoWorkflowGUI/
 │  ├─ __init__.py           バージョン
 │  ├─ __main__.py           python -m photoworkflow_gui 用
 │  ├─ app.py                QApplication を作ってウィンドウを出す
-│  ├─ core/                 処理本体（画面に依存しない部分）
-│  │  └─ steps.py           6ステップの一覧
+│  ├─ core/                 処理本体（画面に依存しない部分。CUI 版の modules/ を移したもの）
+│  │  ├─ steps.py           6ステップの一覧（画面に出す説明も）
+│  │  ├─ workflow.py        設定の読み込み・ステップの実行（画面からはここを呼ぶ）
+│  │  ├─ console.py         処理の表示。set_sink() で GUI のログ欄へ流す
+│  │  └─ ...                gpx_importer / gps_tagger / photo_copier / exif_exporter / frame_processor など
 │  └─ ui/                   画面
 │     ├─ main_window.py     メインウィンドウ（上に路線図、下に駅ごとの画面とログ）
 │     ├─ route_map.py       6ステップを駅として並べた路線図
+│     ├─ runner.py          ステップを別スレッドで実行し、表示をシグナルで画面へ渡す
+│     ├─ log_view.py        ログ欄（色付きの表示）
 │     └─ theme.py           色とスタイル（白地・黒・信号の赤）
-├─ tests/                   pytest のテスト
+├─ tests/                   pytest のテスト（CUI 版のテストも移してある）
+├─ fonts/ logos/            フレーム付与のフォントとロゴ置き場（CUI 版と同じ）
+├─ standard.yaml など       フレームのレイアウト設定（CUI 版と同じ）
+├─ config.example.json      config.json の雛形
 ├─ requirements.txt         実行に必要なパッケージ
 ├─ requirements-dev.txt     開発・テスト用のパッケージ
 └─ pyproject.toml           プロジェクト情報と pytest の設定
 ```
 
-- `core/` には、CUI 版の `modules/` の処理を、`input()` やコンソール出力に頼らない形にして移していきます。画面からは進み具合や結果を受け取って表示します。
-- `ui/` には画面だけを置き、処理は `core/` を呼び出します。
+- `core/` には CUI 版の `modules/` の処理を移してあります。CUI 版から変えたのは、表示の出力先を切り替えられるようにした `console.py`、画面のログ欄へも流せるようにした `logging_config.py`、アプリのフォルダの場所だけです。
+- `ui/` には画面だけを置き、処理は `core/workflow.py` を通して呼び出します。
 
 ## CUI 版からの主な違い
 
@@ -80,7 +101,7 @@ PhotoWorkflowGUI/
 
 ## 今後の予定
 
-1. CUI 版の処理を `core/` へ移し、画面から呼べる形にする
-2. 設定（config.json）の読み込みと設定画面
-3. ステップごとの画面（実行ボタン、進み具合、結果の一覧）
-4. 全ステップをまとめて実行する流れ（各ステップ前の「進む・スキップ・中断」の確認を画面で）
+1. 手動GPS情報付与の地図画面を PySide6 で作り直し、アプリの中に入れる
+2. 全ステップをまとめて実行する流れ（各ステップ前の「進む・スキップ・中断」の確認を画面で）
+3. 駅ごとの結果の画面（付けられなかった写真のサムネイル、コピー先ごとの件数、フレームのプレビューなど）
+4. 設定画面（config.json を画面から編集）

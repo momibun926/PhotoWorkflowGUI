@@ -51,6 +51,35 @@ QLabel#guiPlan {{
 QLabel#alert {{
     color: {RED.name()};
 }}
+QLabel#statusLabel[alert="true"], QLabel#notice {{
+    color: {RED.name()};
+}}
+QLabel#countsLabel {{
+    color: {MUTE.name()};
+}}
+QPushButton#runButton {{
+    background: {INK.name()};
+    color: {BG.name()};
+    border: none;
+    border-radius: 3px;
+    padding: 8px 18px;
+    font-weight: 700;
+}}
+QPushButton#runButton:hover {{
+    background: {RED.name()};
+}}
+QPushButton#runButton:disabled {{
+    background: {LINE.name()};
+    color: {MUTE.name()};
+}}
+QProgressBar {{
+    border: 1px solid {LINE.name()};
+    border-radius: 2px;
+    background: {BG.name()};
+}}
+QProgressBar::chunk {{
+    background: {INK.name()};
+}}
 QFrame#cardRule {{
     background: {INK.name()};
     max-height: 3px;
