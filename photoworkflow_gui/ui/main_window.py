@@ -31,6 +31,7 @@ from PySide6.QtWidgets import (
 from photoworkflow_gui import __version__
 from photoworkflow_gui.core.steps import FROM_CAMERA, STEPS, StepInfo
 from photoworkflow_gui.core.workflow import (
+    SCREEN_STEPS,
     ConfigError,
     SourceCounts,
     WorkflowContext,
@@ -40,6 +41,7 @@ from photoworkflow_gui.core.workflow import (
 )
 from photoworkflow_gui.ui import theme
 from photoworkflow_gui.ui.log_view import LogView
+from photoworkflow_gui.ui.manual_gps import ManualGpsPanel
 from photoworkflow_gui.ui.route_map import RouteMap
 from photoworkflow_gui.ui.runner import SignalSink, StepRunner
 
@@ -135,8 +137,14 @@ class StepPage(QWidget):
         layout.addLayout(header)
         layout.addWidget(self.notice)
         layout.addWidget(self.progress_widget)
+        self.panel_slot = QVBoxLayout()
+        layout.addLayout(self.panel_slot)
         layout.addLayout(grid)
         layout.addStretch(1)
+
+    def add_panel(self, widget: QWidget) -> None:
+        """駅の操作画面（手動GPS付与の地図など）を、説明の上に置く。"""
+        self.panel_slot.addWidget(widget)
 
     def set_notice(self, text: Optional[str]) -> None:
         self.notice.setText(text or "")
@@ -181,9 +189,17 @@ class MainWindow(QMainWindow):
         # 中: 駅ごとの画面
         self.pages = QStackedWidget()
         self.step_pages: Dict[str, StepPage] = {}
+        self.manual_gps_panel = ManualGpsPanel()
+        self.manual_gps_panel.written.connect(self._on_gps_written)
         for step in STEPS:
             page = StepPage(step)
-            page.run_button.clicked.connect(lambda _=False, s=step: self.run_step(s))
+            if step.key == "manual_gps":
+                # 手動GPS付与は処理を流すのではなく、地図の画面で操作する
+                page.run_button.setText("写真を読み込む")
+                page.run_button.clicked.connect(self.load_manual_gps)
+                page.add_panel(self.manual_gps_panel)
+            else:
+                page.run_button.clicked.connect(lambda _=False, s=step: self.run_step(s))
             self.step_pages[step.key] = page
             scroll = QScrollArea()
             scroll.setWidgetResizable(True)
@@ -325,6 +341,22 @@ class MainWindow(QMainWindow):
             return False
         return self.runner.start(self.ctx, step)
 
+    @Slot()
+    def load_manual_gps(self) -> bool:
+        """手動GPS付与の画面に、取り込み元の写真を読み込む。"""
+        if self.ctx is None or self.runner.is_running():
+            return False
+        if cannot_run_reason(self.ctx, self.step_pages["manual_gps"].step):
+            return False
+        self.manual_gps_panel.load_folder(str(self.ctx.from_camera_dir), self.ctx.config)
+        logger.info("手動GPS付与: 読み込み %s", self.ctx.from_camera_dir)
+        return True
+
+    @Slot(int, int)
+    def _on_gps_written(self, success: int, total: int) -> None:
+        self.append_log(f" -> 手動GPS付与: {total} 枚中 {success} 枚に位置を書き込みました")
+        self.refresh_counts()
+
     @Slot(object)
     def _on_step_started(self, step: StepInfo) -> None:
         self._running_step = step
@@ -370,4 +402,5 @@ class MainWindow(QMainWindow):
                 event.ignore()
                 return
             self.runner.wait(10 * 60 * 1000)
+        self.manual_gps_panel.shutdown()
         event.accept()

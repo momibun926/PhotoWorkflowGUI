@@ -32,6 +32,12 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     from photoworkflow_gui.ui.main_window import MainWindow
     from photoworkflow_gui.ui.runner import QtLogHandler
 
+    # 地図（QtWebEngine）は QApplication を作る前に読み込んでおく必要がある
+    try:
+        import PySide6.QtWebEngineWidgets  # noqa: F401
+    except ImportError:
+        logger.warning("QtWebEngine を読み込めません（手動GPS付与の地図が使えません）")
+
     app = QApplication(argv)
     app.setApplicationName(APP_NAME)
     app.setApplicationVersion(__version__)

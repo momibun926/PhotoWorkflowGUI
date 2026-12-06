@@ -14,6 +14,9 @@ import pytest
 
 # 画面を出さずに Qt を動かす
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+# テスト環境（コンテナなど）でも地図（QtWebEngine）を作れるように
+os.environ.setdefault("QTWEBENGINE_CHROMIUM_FLAGS", "--no-sandbox --disable-gpu")
+import PySide6.QtWebEngineWidgets  # noqa: E402,F401  QApplication を作る前に読み込む必要がある
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))

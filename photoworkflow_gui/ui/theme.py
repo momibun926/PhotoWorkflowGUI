@@ -80,6 +80,30 @@ QProgressBar {{
 QProgressBar::chunk {{
     background: {INK.name()};
 }}
+QLabel#coordLabel {{
+    font-family: Consolas, monospace;
+    font-size: 15px;
+    font-weight: 700;
+}}
+QListWidget#thumbList {{
+    background: {ZONE_FROM_CAMERA.name()};
+    border: 1px solid {LINE.name()};
+}}
+QListWidget#thumbList::item:selected {{
+    background: {ZONE_TO_NOTE.name()};
+    border: 2px solid {RED.name()};
+    color: {INK.name()};
+}}
+QPushButton {{
+    border: 1px solid {INK.name()};
+    border-radius: 3px;
+    padding: 6px 12px;
+    background: {BG.name()};
+}}
+QPushButton:disabled {{
+    border-color: {LINE.name()};
+    color: {MUTE.name()};
+}}
 QFrame#cardRule {{
     background: {INK.name()};
     max-height: 3px;

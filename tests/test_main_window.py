@@ -73,9 +73,9 @@ def test_config_loaded_counts_and_buttons(qtbot, tmp_path):
     assert window.ctx is not None
     assert "JPEG 1・RAW 1・GPX 1" in window.counts_label.text()
     assert window.step_pages["copy"].run_button.isEnabled()
-    # 手動GPS付与はまだ移していないので押せない
-    assert not window.step_pages["manual_gps"].run_button.isEnabled()
-    assert "まだ" in window.step_pages["manual_gps"].notice.text()
+    # 手動GPS付与は「写真を読み込む」ボタンになる
+    assert window.step_pages["manual_gps"].run_button.isEnabled()
+    assert window.step_pages["manual_gps"].run_button.text() == "写真を読み込む"
 
 
 def test_steps_needing_source_are_disabled_without_from_camera(qtbot, tmp_path):

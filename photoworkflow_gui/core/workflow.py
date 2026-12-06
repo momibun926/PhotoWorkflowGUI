@@ -124,7 +124,7 @@ def is_enabled(ctx: WorkflowContext, step: StepInfo) -> bool:
 
 def cannot_run_reason(ctx: WorkflowContext, step: StepInfo) -> Optional[str]:
     """ステップを実行できない理由。実行できるなら None。"""
-    if step.key not in ACTIONS:
+    if step.key not in ACTIONS and step.key not in SCREEN_STEPS:
         return f"{step.label} は、まだ GUI 版に移していません。"
     if not is_enabled(ctx, step):
         return f"{step.label} は config.json の steps で無効になっています。"
@@ -163,7 +163,10 @@ def _step_frame(ctx: WorkflowContext) -> bool:
     return run_frame_processing(target_dir=ctx.to_note_dir, yaml_config=ctx.flame_yaml, app_config=ctx.config)
 
 
-#: key → 処理。手動GPS情報付与（manual_gps）は地図画面を PySide6 で作り直してから加える
+#: 処理ではなく画面で操作するステップ（手動GPS情報付与は地図の画面で行う）。run_step では実行しない
+SCREEN_STEPS = frozenset({"manual_gps"})
+
+#: key → 処理
 ACTIONS: Dict[str, Callable[[WorkflowContext], bool]] = {
     "gpx_import": _step_gpx_import,
     "gps_tag": _step_gps_tag,
@@ -180,6 +183,8 @@ def run_step(ctx: WorkflowContext, step: StepInfo) -> bool:
     ステップの中で予期しない例外が起きても、ここで受け止めて「失敗」として扱う。
     """
     reason = cannot_run_reason(ctx, step)
+    if not reason and step.key in SCREEN_STEPS:
+        reason = f"{step.label} は画面で操作します。"
     if reason:
         console.error(reason)
         logger.info("%s: 実行しない（%s）", step.key, reason)
