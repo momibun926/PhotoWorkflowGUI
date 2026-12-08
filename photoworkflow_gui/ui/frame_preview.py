@@ -37,7 +37,7 @@ SAMPLE = ""
 SAMPLE_META = PhotoMetadata(
     camera="CAMERA", lens="24-70mm f/2.8", focal_length="50", iso="200", f_number="5.6", shutter="1/250",
     exposure_bias="0", exposure_mode="A", picture_control="Standard", white_balance="Auto",
-    color_temperature="", style="Standard",
+    color_temperature="", style="Standard", date_taken="2026:12:24 10:00:00", location="Chiba, Choshi",
 )
 
 
@@ -86,6 +86,9 @@ def render_preview(yaml_path: Path, photo: Optional[Path], config: Any = None) -
         if meta is None:
             meta = SAMPLE_META
             note = "撮影データを読めなかったので、仮の撮影データで表示しています。"
+        else:
+            # {location} を使うフレームなら、位置情報から地名を調べる（使わないフレームでは何もしない）
+            meta = processor.with_location(meta)
     img.thumbnail((PREVIEW_LONG_SIDE, PREVIEW_LONG_SIDE))
     return processor.compose(img, meta, photo.name if photo else "sample"), note
 

@@ -12,7 +12,8 @@ import os
 import sys
 from concurrent.futures import ProcessPoolExecutor, as_completed
 from concurrent.futures.process import BrokenProcessPool
-from dataclasses import asdict
+from dataclasses import asdict, replace
+from datetime import datetime
 from functools import lru_cache
 from pathlib import Path
 from types import SimpleNamespace
@@ -29,6 +30,7 @@ from .config_manager import APP_DIR, YamlConfigManager, resolve_relative_path
 from .exif_utils import ExifReader, PhotoMetadata
 from .exiftool_client import path_key
 from .logging_config import ON_SCREEN, setup_logging
+from .reverse_geocoder import ReverseGeocoder
 
 logger = logging.getLogger(__name__)
 
@@ -86,6 +88,8 @@ class ImageProcessor:
         self._warned_fonts: set = set()
         # 直前の run で、フレーム付き画像が作成済みのため飛ばした写真の数
         self.last_skipped = 0
+        # 地名（{location}）を求める逆ジオコーダー。テンプレートで {location} を使うときだけ作る
+        self._geocoder: Optional[ReverseGeocoder] = None
         logger.info("ImageProcessor 初期化完了: config=%s", config_path)
 
     @property
@@ -518,6 +522,177 @@ class ImageProcessor:
         except Exception as e:
             logger.warning("ロゴ描画失敗: %s", e)
 
+
+    # ------------------------------------------------------------------
+    # 撮影日・地名
+    # ------------------------------------------------------------------
+    def _date_text(self, meta: PhotoMetadata) -> str:
+        """{date}: 撮影日。書き方は date.format（既定 "%Y-%m-%d"）。撮影日が無ければ ""。"""
+        raw = (meta.date_taken or "").strip()
+        if not raw:
+            return ""
+        fmt = self._opt(self._section("date"), "format", constants.DATE_DISPLAY_FORMAT)
+        try:
+            # "2026:12:24 10:15:30"（後ろに .123 や +09:00 が付く場合もある）
+            parsed = datetime.strptime(raw[:19], "%Y:%m:%d %H:%M:%S")
+        except ValueError:
+            try:
+                parsed = datetime.strptime(raw[:10], "%Y:%m:%d")
+            except ValueError:
+                return raw
+        return parsed.strftime(str(fmt))
+
+    def _uses_location(self) -> bool:
+        """レイアウトの文字に {location} があるか（無ければ地名を調べない）。"""
+        layout = self._section("layout")
+        texts = [str(self._opt(ln, "text", "")) for ln in (self._opt(layout, "lines") or [])]
+        for block in self._opt(layout, "blocks") or []:
+            texts += [str(self._opt(ln, "text", "")) for ln in (self._opt(block, "lines") or [])]
+            texts.append(str(self._opt(self._opt(block, "icon"), "show_if", "")))
+        texts += [str(self._opt(layout, "top", "")), str(self._opt(layout, "bottom", ""))]
+        return any("{location}" in t for t in texts)
+
+    @property
+    def geocoder(self) -> Optional[ReverseGeocoder]:
+        """地名を求める逆ジオコーダー。{location} を使わない・location.enabled: false なら None。"""
+        cfg = self._section("location")
+        if not self._opt(cfg, "enabled", True) or not self._uses_location():
+            return None
+        if self._geocoder is None:
+            cache = self._opt(cfg, "cache_file", constants.LOCATION_CACHE_FILE)
+            self._geocoder = ReverseGeocoder(
+                cache_file=self._resolve_path(str(cache)) if cache else None,
+                language=self._opt(cfg, "language", constants.LOCATION_LANGUAGE),
+                fmt=self._opt(cfg, "format", constants.LOCATION_FORMAT),
+                zoom=self._opt(cfg, "zoom", constants.LOCATION_ZOOM),
+            )
+        return self._geocoder
+
+    def with_location(self, meta: PhotoMetadata) -> PhotoMetadata:
+        """meta.location に、位置情報から求めた地名を入れたものを返す。位置情報が無い・求められなければそのまま。"""
+        geocoder = self.geocoder
+        lat, lon = meta.gps_latitude, meta.gps_longitude
+        if geocoder is None or meta.location or lat is None or lon is None or (lat == 0 and lon == 0):
+            return meta
+        try:
+            place = geocoder.lookup(lat, lon)
+        except Exception as e:  # noqa: BLE001  地名が無くてもフレームは作る
+            logger.warning("地名を求められませんでした: %s", e)
+            return meta
+        return replace(meta, location=place) if place else meta
+
+    # ------------------------------------------------------------------
+    # ブロックのレイアウト（layout.blocks）
+    # ------------------------------------------------------------------
+    def _draw_blocks(self, canvas: Image.Image, draw: ImageDraw.ImageDraw, meta_dict: dict,
+                     long_side: int, img_box: tuple, m: dict) -> None:
+        """layout.blocks の各ブロックを、上下の余白の左・右・中央に描く。
+
+        ブロックの書き方（YAML）:
+            area: top / bottom（既定 bottom）
+            align: left / right / center（既定 left）。写真の左右端（align_to: canvas ならキャンバスの端）が基準
+            padding_x: 基準の端からの距離
+            vertical_align: center（文字エリアの中央、既定）/ padding（top_padding_ratio）
+            y_offset: 上下のずれ（+で下へ）
+            lines: 行の定義（layout.lines と同じ書き方）。行ごとに hide_if_empty: true にすると、
+                   文字が空のとき行を詰める（既定は行の場所を空けたまま）
+            icon: 位置のアイコン（type: location）。show_if の文字が空ならアイコンを出さない
+        行の高さは文字の中身ではなくフォントで決めるため、左右のブロックの行の高さがそろう。
+        """
+        layout = self._section("layout")
+        canvas_w, canvas_h = canvas.size
+        default_spacing = self._line_spacing_px(long_side)
+        areas = {"top": (0, img_box[1]), "bottom": (img_box[3], canvas_h)}
+
+        for block in self._opt(layout, "blocks") or []:
+            area = areas.get(self._opt(block, "area", "bottom"), areas["bottom"])
+            rows = []
+            y_rel = 0
+            for i, ln in enumerate(self._opt(block, "lines") or []):
+                fs = self._calculate_font_size(long_side, self._opt(ln, "size", 0.015))
+                font = self._get_font(self._resolve_font_list(self._opt(ln, "font", "regular")), fs)
+                text = str(self._opt(ln, "text", "")).format_map(meta_dict).strip()
+                if not text and self._opt(ln, "hide_if_empty", False):
+                    continue
+                if rows:
+                    spacing = self._opt(ln, "spacing")
+                    y_rel += self._to_px(spacing, long_side) if spacing is not None else default_spacing
+                color = self._resolve_color(self._opt(ln, "color"), self._opt(self._section("colors"), "sub", "#000"))
+                # 行の上端・下端は "Hg" の大きさで決める（文字の中身で行の位置がずれないように）
+                _, top, _, bottom = draw.textbbox((0, y_rel), "Hg", font=font)
+                rows.append({"font": font, "text": text, "color": color, "y_rel": y_rel, "top": top, "bottom": bottom})
+            if not rows:
+                continue
+
+            block_top = min(r["top"] for r in rows)
+            block_bottom = max(r["bottom"] for r in rows)
+            area_h = area[1] - area[0]
+            y_offset = self._to_px(self._opt(block, "y_offset", 0), long_side)
+            if self._opt(block, "vertical_align", "center") == "center":
+                base_y = area[0] + (area_h - (block_bottom - block_top)) // 2 - block_top + y_offset
+            else:
+                ratio = float(self._opt(block, "top_padding_ratio", constants.DEFAULT_TOP_PADDING_RATIO))
+                base_y = area[0] + int(area_h * ratio) + y_offset
+
+            if self._opt(block, "align_to", self._opt(layout, "align_to", "image")) == "canvas":
+                ref_l, ref_r = 0, canvas_w
+            else:
+                ref_l, ref_r = img_box[0], img_box[2]
+            pad_x = self._to_px(self._opt(block, "padding_x", 0), long_side)
+            align = self._opt(block, "align", "left")
+
+            widths = [draw.textlength(r["text"], font=r["font"]) if r["text"] else 0 for r in rows]
+            block_w = int(max(widths)) if widths else 0
+            for r, tw in zip(rows, widths):
+                if align == "right":
+                    r["x"] = ref_r - pad_x - int(tw)
+                elif align == "center":
+                    r["x"] = ref_l + (ref_r - ref_l - int(tw)) // 2
+                else:
+                    r["x"] = ref_l + pad_x
+                if r["text"]:
+                    draw.text((r["x"], base_y + r["y_rel"]), r["text"], fill=r["color"], font=r["font"])
+
+            icon = self._opt(block, "icon")
+            if icon is not None and str(self._opt(icon, "show_if", "x")).format_map(meta_dict).strip():
+                if align == "right":
+                    text_l, text_r = ref_r - pad_x - block_w, ref_r - pad_x
+                elif align == "center":
+                    text_l = ref_l + (ref_r - ref_l - block_w) // 2
+                    text_r = text_l + block_w
+                else:
+                    text_l, text_r = ref_l + pad_x, ref_l + pad_x + block_w
+                self._draw_icon(canvas, icon, long_side, (text_l, base_y + block_top, text_r, base_y + block_bottom),
+                                align, rows[0]["color"])
+
+    def _draw_icon(self, canvas: Image.Image, cfg, long_side: int, text_box: tuple, align: str,
+                   default_color: str) -> None:
+        """文字ブロックの横（右揃えなら左側、左揃えなら右側）に位置のアイコン（ピン）を描く。
+
+        icon の書き方: type: location / height（比率 or "px"。既定は文字ブロックの高さ × scale）/
+        scale（既定 0.9）/ color / gap（文字との間隔）
+        """
+        kind = self._opt(cfg, "type", "location")
+        if kind != "location":
+            logger.warning("知らないアイコンの種類です: %s", kind)
+            return
+        block_h = text_box[3] - text_box[1]
+        if self._opt(cfg, "height") is not None:
+            icon_h = self._to_px(self._opt(cfg, "height"), long_side)
+        else:
+            icon_h = int(block_h * float(self._opt(cfg, "scale", 0.9)))
+        if icon_h <= 2:
+            return
+        color = self._resolve_color(self._opt(cfg, "color"), default_color)
+        gap = self._to_px(self._opt(cfg, "gap", 0.008), long_side)
+        pin = _location_pin(icon_h, color)
+        if align == "left":
+            x = text_box[2] + gap
+        else:
+            x = text_box[0] - gap - pin.width
+        y = (text_box[1] + text_box[3] - icon_h) // 2
+        canvas.paste(pin, (int(x), int(y)), pin)
+
     # ------------------------------------------------------------------
     # 描画・保存
     # ------------------------------------------------------------------
@@ -547,6 +722,7 @@ class ImageProcessor:
 
         meta_dict = _SafeDict(asdict(meta))
         meta_dict["focal_length_text"] = self._focal_length_text(meta)
+        meta_dict["date"] = self._date_text(meta)
         # focal_length.equivalent_35mm に書いたメーカー（スマホなど）は、{focal_length} を35mm換算にする
         if meta.focal_length_35mm and self._use_35mm_focal_length(meta.make):
             meta_dict["focal_length"] = meta.focal_length_35mm
@@ -566,6 +742,11 @@ class ImageProcessor:
         img_box = (m["left"], m["top"], m["left"] + w, m["top"] + h)
 
         layout = self._section("layout")
+        if self._opt(layout, "blocks"):
+            # 上下の余白の左右に、文字のまとまり（ブロック）を置くレイアウト
+            self._draw_blocks(canvas, draw, meta_dict, long_side, img_box, m)
+            self._draw_logo(canvas, 0, long_side, img_box, (m["top"] + h, canvas_h), None, meta.make)
+            return canvas
         if self._opt(layout, "text_area", "bottom") == "top":
             area = (0, m["top"])
         else:
@@ -737,6 +918,11 @@ class ImageProcessor:
                 continue
             jobs.append((file_path, meta))
 
+        if jobs and self.geocoder is not None:
+            # 地名はネットワークに問い合わせるため（1秒に1回まで）、並列処理の前にまとめて求める
+            logger.info("撮影地の地名を調べます: %d 枚", len(jobs))
+            jobs = [(p, self.with_location(meta)) for p, meta in jobs]
+
         total = len(jobs)
         workers = workers or self._workers()
         if workers > 1 and len(jobs) > 1:
@@ -789,6 +975,25 @@ class ImageProcessor:
                 done += 1
                 success_count += self._process_one(p, meta, done, total, events)
         return success_count
+
+
+def _location_pin(height: int, color: str) -> Image.Image:
+    """位置のアイコン（地図のピン）。height px の RGBA 画像。4倍の大きさで描いてから縮小し、ふちを滑らかにする。"""
+    k = 4
+    h = height * k
+    w = int(h * 0.72)
+    r = w // 2
+    img = Image.new("RGBA", (w, h), (0, 0, 0, 0))
+    d = ImageDraw.Draw(img)
+    # 頭の円と、下に向かってとがる三角形
+    d.ellipse((0, 0, w - 1, w - 1), fill=color)
+    d.polygon([(w * 0.08, r * 1.35), (w * 0.92, r * 1.35), (w / 2, h - 1)], fill=color)
+    # 真ん中の穴（透明にする）
+    hole = r * 0.42
+    mask = Image.new("L", (w, h), 0)
+    ImageDraw.Draw(mask).ellipse((r - hole, r - hole, r + hole, r + hole), fill=255)
+    img.putalpha(Image.composite(Image.new("L", (w, h), 0), img.getchannel("A"), mask))
+    return img.resize((max(1, w // k), height), Image.Resampling.LANCZOS)
 
 
 class FrameEvents:

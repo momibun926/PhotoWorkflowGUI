@@ -45,6 +45,10 @@ class PhotoMetadata:
                              # それが無い機種は「撮影シーン (撮影処理)」（例: "Standard (HDR+)"）
     focal_length_35mm: str = ""  # 35mm換算の焦点距離（例: "24"、"52.5"）。無ければ ""
     make: str = ""           # メーカー名（EXIF の Make そのまま。例: "NIKON CORPORATION", "Google"）。ロゴの切り替えに使う
+    date_taken: str = ""     # 撮影日時（EXIF の DateTimeOriginal そのまま。例: "2026:12:24 10:15:30"）。無ければ ""
+    gps_latitude: Optional[float] = None   # 緯度（10進数、南緯はマイナス）。位置情報が無ければ None
+    gps_longitude: Optional[float] = None  # 経度（10進数、西経はマイナス）。位置情報が無ければ None
+    location: str = ""       # おおよその地名（例: "Chiba, Choshi"）。フレーム付与で緯度経度から求めて入れる
 
 
 class ExifConverter:
@@ -160,6 +164,28 @@ class ExifConverter:
         if scene and processing:
             return f"{scene} ({processing})"
         return scene or processing or "-"
+
+    @staticmethod
+    def to_gps(result: Dict[str, Any], axis: str) -> Optional[float]:
+        """exiftool（-n）の結果から緯度（axis="Latitude"）/ 経度（"Longitude"）を符号付きの10進数で。無ければ None。
+
+        Composite:GPSLatitude は符号付き。EXIF:GPSLatitude は絶対値なので、GPSLatitudeRef（S / W）で符号を付ける。
+        """
+        def _num(v: Any) -> Optional[float]:
+            try:
+                return float(v)
+            except (TypeError, ValueError):
+                return None
+
+        value = _num(result.get(f"Composite:GPS{axis}"))
+        if value is None:
+            value = _num(result.get(f"EXIF:GPS{axis}"))
+            if value is None:
+                return None
+            ref = str(result.get(f"EXIF:GPS{axis}Ref") or "").strip().upper()
+            if ref.startswith(("S", "W")) or ref.startswith("-"):
+                value = -abs(value)
+        return value
 
     @staticmethod
     def format_camera_name(name: Optional[str], rules: Optional[Dict[str, Any]] = None) -> str:
@@ -330,4 +356,8 @@ class ExifReader:
             processing=processing,
             style=ExifConverter.to_style(picture_control, scene, processing),
             make=str(result.get("EXIF:Make") or result.get("IFD0:Make") or "").strip(),
+            date_taken=str(result.get("EXIF:DateTimeOriginal") or result.get("EXIF:CreateDate")
+                           or result.get("QuickTime:CreateDate") or "").strip(),
+            gps_latitude=ExifConverter.to_gps(result, "Latitude"),
+            gps_longitude=ExifConverter.to_gps(result, "Longitude"),
         )

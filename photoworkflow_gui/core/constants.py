@@ -135,3 +135,15 @@ ERROR_MESSAGES: Dict[str, str] = {
     "config_not_found": "設定ファイルが見つかりません: {}",
     "directory_not_found": "ディレクトリが見つかりません: {}",
 }
+
+# ===== フレームの撮影日・撮影地（YAML の date / location に書かれていない場合の既定値） =====
+#: {date} の書き方（strftime の書式）
+DATE_DISPLAY_FORMAT: str = "%Y-%m-%d"
+#: {location} の書き方。{prefecture}（都道府県）{city}（市区町村）{country}（国）{name}（地名）
+LOCATION_FORMAT: str = "{prefecture}, {city}"
+#: 地名の言語（OpenStreetMap の accept-language。"en" なら "Chiba, Choshi"、"ja" なら "千葉県, 銚子市"）
+LOCATION_LANGUAGE: str = "en"
+#: 地名の細かさ（Nominatim の zoom。10 = 市区町村）
+LOCATION_ZOOM: int = 10
+#: 調べた地名を覚えておくファイル（相対パスは YAML のあるフォルダ基準）
+LOCATION_CACHE_FILE: str = "location_cache.json"
