@@ -42,14 +42,14 @@ scaling:
 
 canvas:
   margins:
-    top: 0.045      # 上の余白（カメラ名・レンズ名の行）
+    top: 0.065      # 上の余白（カメラ名・レンズ名の行）
     bottom: 0.13    # 下の余白（撮影データの2行）
     left: 0.04
     right: 0.04
 
 # 撮影日 {date} の書き方（strftime の書式。例: "%Y.%m.%d" → 2026.12.24）
 date:
-  format: "%Y-%m-%d"
+  format: "%Y.%m.%d"
 
 # 撮影地 {location}（GPS の緯度経度から調べる）
 location:
@@ -72,8 +72,8 @@ layout:
       padding_x: 0.006
       lines:
         - text: "{camera}"
-          font: "bold"
-          size: 0.027
+          font: "regular"
+          size: 0.024
           color: "main"
 
     # 右上: レンズ名
@@ -82,8 +82,8 @@ layout:
       padding_x: 0.006
       lines:
         - text: "{lens}"
-          font: "bold"
-          size: 0.027
+          font: "regular"
+          size: 0.024
           color: "main"
 
     # 左下: 撮影データ2行
