@@ -606,6 +606,8 @@ def test_date_text(tmp_path, raw, fmt, expected):
     import yaml
 
     data = yaml.safe_load(TOP_BOTTOM.read_text(encoding="utf-8"))
+    # fmt が None なら date を書かない（既定の書き方 "%Y-%m-%d" になる）
+    data.pop("date", None)
     if fmt:
         data["date"] = {"format": fmt}
     path = tmp_path / "t.yaml"

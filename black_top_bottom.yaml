@@ -47,7 +47,7 @@ canvas:
     left: 0.04
     right: 0.04
 
-# 撮影日 {date} の書き方（strftime の書式。例: "%Y.%m.%d" → 2026.12.24）
+# 撮影日 {date} の書き方（strftime の書式。例: "%Y.%m.%d" → 2026.12.24、"%Y-%m-%d" → 2026-12-24）
 date:
   format: "%Y.%m.%d"
 
