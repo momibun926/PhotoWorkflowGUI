@@ -390,6 +390,26 @@ class YamlConfigManager(_ConfigFile):
             logger.error("YAML形式エラー: %s", e)
             raise ValueError(f"YAML形式が不正です: {self.config_path}") from e
 
+    @staticmethod
+    def _validate_blocks(name: str, blocks) -> None:
+        """layout.blocks（上下の余白の左右に文字のまとまりを置くレイアウト）の書き方を確かめる。"""
+        if not isinstance(blocks, list) or not blocks:
+            raise ValueError(f"{name} の 'layout.blocks' は1つ以上のリストで指定してください")
+        for i, block in enumerate(blocks, 1):
+            where = f"{name} の 'layout.blocks' の{i}番目"
+            if not isinstance(block, dict):
+                raise ValueError(f"{where} の書き方が正しくありません")
+            if block.get("area", "bottom") not in ("top", "bottom"):
+                raise ValueError(f"{where} の area は top / bottom のいずれかです")
+            if block.get("align", "left") not in ("left", "center", "right"):
+                raise ValueError(f"{where} の align は left / center / right のいずれかです")
+            lines = block.get("lines")
+            if not isinstance(lines, list) or not lines:
+                raise ValueError(f"{where} の 'lines' は1行以上のリストで指定してください")
+            for j, line in enumerate(lines, 1):
+                if not isinstance(line, dict) or "text" not in line:
+                    raise ValueError(f"{where} の 'lines' の{j}行目に 'text' がありません")
+
     def _validate_config(self) -> None:
         name = self.config_path.name
 
@@ -407,7 +427,10 @@ class YamlConfigManager(_ConfigFile):
 
         layout = self.config.get("layout") or {}
         lines = layout.get("lines")
-        if lines is None:
+        blocks = layout.get("blocks")
+        if blocks is not None:
+            self._validate_blocks(name, blocks)
+        elif lines is None:
             for top_key, sub_keys in self.LEGACY_LINE_KEYS.items():
                 require(top_key, sub_keys)
         else:

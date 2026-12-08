@@ -551,3 +551,98 @@ def test_focal_length_show_equivalent_validation(tmp_path):
     path.write_text(yaml.safe_dump(data, allow_unicode=True), encoding="utf-8")
     with pytest.raises(ValueError, match="focal_length.show_equivalent"):
         ImageProcessor(path)
+
+
+# ---- 上下に撮影データを載せるフレーム（black_top_bottom.yaml / layout.blocks） ----
+TOP_BOTTOM = ROOT / "black_top_bottom.yaml"
+
+
+def _tb_meta(**extra):
+    from photoworkflow_gui.core.exif_utils import PhotoMetadata
+
+    base = dict(camera="Z50II", lens="Z DX MC 35mm f/1.7", focal_length="35", focal_length_35mm="52.5", iso="400",
+                f_number="1.7", shutter="1/4000", exposure_bias="+1.0", exposure_mode="A", picture_control="HN_SUN",
+                white_balance="AUTO", color_temperature="", style="HN_SUN", date_taken="2026:12:24 10:00:00")
+    base.update(extra)
+    return PhotoMetadata(**base)
+
+
+def _bright_pixels(img, box):
+    region = img.crop(box).convert("L")
+    return sum(region.point(lambda v: 255 if v > 128 else 0).histogram()[255:])
+
+
+def test_top_bottom_layout_draws_top_and_bottom_text():
+    p = ImageProcessor(TOP_BOTTOM)
+    img = p.compose(Image.new("RGB", (1500, 1000), (128, 128, 128)), _tb_meta(location="Chiba, Choshi"))
+    w, h = img.size
+    m = p._compute_margins(1500, 1000, p._scale_reference(1500, 1000))
+    assert img.getpixel((2, 2)) == (0, 0, 0)  # 黒いフレーム
+    # 上の余白の左右（カメラ名・レンズ名）
+    assert _bright_pixels(img, (0, 0, w // 3, m["top"])) > 0
+    assert _bright_pixels(img, (w * 2 // 3, 0, w, m["top"])) > 0
+    # 下の余白の左右（撮影データ・地名と撮影日）
+    assert _bright_pixels(img, (0, h - m["bottom"], w // 2, h)) > 0
+    assert _bright_pixels(img, (w * 2 // 3, h - m["bottom"], w, h)) > 0
+
+
+def test_top_bottom_layout_without_gps_hides_location_and_icon():
+    p = ImageProcessor(TOP_BOTTOM)
+    src = Image.new("RGB", (1500, 1000), (128, 128, 128))
+    with_gps = p.compose(src, _tb_meta(location="Chiba, Choshi"))
+    without = p.compose(src, _tb_meta())
+    w, h = without.size
+    bottom = (w * 2 // 3, h - 150, w, h)
+    # 地名とアイコンが無い分だけ明るい点が減り、撮影日は残る
+    assert 0 < _bright_pixels(without, bottom) < _bright_pixels(with_gps, bottom)
+
+
+@pytest.mark.parametrize("raw, fmt, expected", [
+    ("2026:12:24 10:00:00", None, "2026-12-24"),
+    ("2026:12:24 10:00:00+09:00", "%Y.%m.%d", "2026.12.24"),
+    ("", None, ""),
+])
+def test_date_text(tmp_path, raw, fmt, expected):
+    import yaml
+
+    data = yaml.safe_load(TOP_BOTTOM.read_text(encoding="utf-8"))
+    if fmt:
+        data["date"] = {"format": fmt}
+    path = tmp_path / "t.yaml"
+    path.write_text(yaml.safe_dump(data, allow_unicode=True), encoding="utf-8")
+    assert ImageProcessor(path)._date_text(_tb_meta(date_taken=raw)) == expected
+
+
+def test_with_location_only_for_layouts_using_it(tmp_path):
+    p = ImageProcessor(TOP_BOTTOM)
+    p.config.location.cache_file = str(tmp_path / "cache.json")
+    with mock.patch("photoworkflow_gui.core.reverse_geocoder.ReverseGeocoder.lookup", return_value="Chiba, Choshi"):
+        assert p.with_location(_tb_meta(gps_latitude=35.73, gps_longitude=140.83)).location == "Chiba, Choshi"
+        assert p.with_location(_tb_meta()).location == ""                      # 位置情報なし
+        assert p.with_location(_tb_meta(gps_latitude=0.0, gps_longitude=0.0)).location == ""  # 0,0 は無効
+    # {location} を使わないフレームでは地名を調べない
+    assert ImageProcessor(STANDARD).geocoder is None
+
+
+def test_run_fills_location_before_rendering(tmp_path):
+    p = ImageProcessor(TOP_BOTTOM)
+    p.config.location.cache_file = str(tmp_path / "cache.json")
+    src = write_jpeg(tmp_path / "a.jpg")
+    meta = _tb_meta(gps_latitude=35.73, gps_longitude=140.83)
+    rendered = []
+    with _with_metadata(p, [src], meta), \
+            mock.patch("photoworkflow_gui.core.reverse_geocoder.ReverseGeocoder.lookup", return_value="Chiba, Choshi"), \
+            mock.patch.object(ImageProcessor, "render", lambda self, path, m: rendered.append(m) or path):
+        assert p.run(tmp_path, workers=1) == 1
+    assert rendered[0].location == "Chiba, Choshi"
+
+
+def test_blocks_validation(tmp_path):
+    import yaml
+
+    data = yaml.safe_load(TOP_BOTTOM.read_text(encoding="utf-8"))
+    data["layout"]["blocks"][0]["area"] = "middle"
+    path = tmp_path / "t.yaml"
+    path.write_text(yaml.safe_dump(data, allow_unicode=True), encoding="utf-8")
+    with pytest.raises(ValueError, match="area"):
+        ImageProcessor(path)

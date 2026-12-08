@@ -192,3 +192,22 @@ def test_parse_focal_length_35mm_prefers_composite():
     assert meta.focal_length_35mm == "52.2"
     meta = ExifReader._parse_metadata_result({"SourceFile": "a.jpg", "EXIF:FocalLengthIn35mmFormat": 52})
     assert meta.focal_length_35mm == "52"
+
+
+def test_parse_gps_and_date():
+    from photoworkflow_gui.core.exif_utils import ExifReader
+
+    meta = ExifReader._parse_metadata_result({
+        "EXIF:Model": "Z50II", "EXIF:DateTimeOriginal": "2026:12:24 10:00:00",
+        "Composite:GPSLatitude": 35.7347, "Composite:GPSLongitude": 140.8267,
+    })
+    assert (meta.date_taken, meta.gps_latitude, meta.gps_longitude) == ("2026:12:24 10:00:00", 35.7347, 140.8267)
+
+    # Composite が無ければ EXIF の値と Ref（S / W）から
+    meta = ExifReader._parse_metadata_result({
+        "EXIF:GPSLatitude": 33.86, "EXIF:GPSLatitudeRef": "S", "EXIF:GPSLongitude": 151.2, "EXIF:GPSLongitudeRef": "E",
+    })
+    assert (meta.gps_latitude, meta.gps_longitude) == (-33.86, 151.2)
+
+    meta = ExifReader._parse_metadata_result({"EXIF:Model": "X"})
+    assert (meta.gps_latitude, meta.gps_longitude, meta.date_taken) == (None, None, "")
