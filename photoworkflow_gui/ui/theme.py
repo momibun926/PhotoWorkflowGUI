@@ -5,6 +5,7 @@
 """
 
 import os
+from pathlib import Path
 
 from PySide6.QtGui import QColor
 
@@ -122,6 +123,9 @@ BADGES = {
 BAR_COLORS = {"idle": BLUE.name(), "running": BLUE.name(), "done": P["BAR_DONE"],
               "attention": P["BAR_DONE"], "failed": P["BAR_FAILED"]}
 
+#: チェックボックスのチェック印（白）。スタイルシートの url() は / 区切りで書く
+CHECK_MARK = (Path(__file__).resolve().parent.parent / "resources" / "check.svg").as_posix()
+
 FONT_FAMILY = '"Yu Gothic UI", "Meiryo UI", "Noto Sans JP", sans-serif'
 
 STYLESHEET = f"""
@@ -163,9 +167,46 @@ QScrollBar::add-line, QScrollBar::sub-line, QScrollBar::add-page, QScrollBar::su
 QDialog, QMessageBox, QInputDialog {{
     background: {CARD.name()};
 }}
-QCheckBox::indicator, QRadioButton::indicator {{
+QRadioButton::indicator {{
     width: 14px;
     height: 14px;
+}}
+/* チェックボックスは、入っている＝差し色で塗りつぶして白いチェック、入っていない＝枠だけ、と形と色の両方で分かるようにする */
+QCheckBox {{
+    spacing: 8px;
+}}
+QCheckBox:checked {{
+    font-weight: 700;
+}}
+QCheckBox::indicator {{
+    width: 16px;
+    height: 16px;
+    border: 2px solid {SUBTLE.name()};
+    border-radius: 4px;
+    background: {CARD.name()};
+}}
+QCheckBox::indicator:hover {{
+    border-color: {BLUE.name()};
+}}
+QCheckBox::indicator:checked {{
+    border-color: {BLUE.name()};
+    background: {BLUE.name()};
+    image: url("{CHECK_MARK}");
+}}
+QCheckBox::indicator:checked:hover {{
+    border-color: {BLUE_DARK.name()};
+    background: {BLUE_DARK.name()};
+}}
+QCheckBox::indicator:disabled {{
+    border-color: {P['RULE']};
+    background: {P['DISABLED_BG']};
+}}
+QCheckBox::indicator:checked:disabled {{
+    border-color: {P['DISABLED_FG']};
+    background: {P['DISABLED_FG']};
+}}
+QCheckBox:disabled {{
+    color: {P['DISABLED_FG']};
 }}
 QMainWindow, QWidget#central {{
     background: {BG.name()};
