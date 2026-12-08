@@ -1,6 +1,6 @@
 """画面の色と共通のスタイル。
 
-配色は PALETTES に名前を付けて並べ、環境変数 PHOTOWORKFLOW_THEME で選ぶ（既定は dark）。
+配色は PALETTES に名前を付けて並べ、環境変数 PHOTOWORKFLOW_THEME で選ぶ（既定は classic）。
 状態は 完了=緑・要確認=黄・未実行=灰・失敗=赤 のバッジで出す。
 """
 
@@ -78,7 +78,7 @@ PALETTES = {
     ),
 }
 
-DEFAULT_THEME = "dark"
+DEFAULT_THEME = "classic"
 THEME_NAME = os.environ.get("PHOTOWORKFLOW_THEME", DEFAULT_THEME)
 if THEME_NAME not in PALETTES:
     THEME_NAME = DEFAULT_THEME

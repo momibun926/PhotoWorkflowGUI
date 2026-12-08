@@ -97,10 +97,10 @@ python main.py
 
 ### 配色
 
-画面はダークの配色です。ほかの配色にしたいときは、環境変数 `PHOTOWORKFLOW_THEME` に `classic`（白と青）・`indigo`・`teal`・`terracotta` のどれかを入れて起動します。
+画面は Classic（白と青）の配色です。ほかの配色にしたいときは、環境変数 `PHOTOWORKFLOW_THEME` に `dark`・`indigo`・`teal`・`terracotta` のどれかを入れて起動します。
 
 ```powershell
-$env:PHOTOWORKFLOW_THEME = "classic"; python main.py
+$env:PHOTOWORKFLOW_THEME = "dark"; python main.py
 ```
 
 ## テスト
