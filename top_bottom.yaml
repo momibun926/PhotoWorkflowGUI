@@ -1,5 +1,5 @@
 # フレーム付与（photoworkflow_gui/core/frame_processor.py）のレイアウト設定。
-# 「ブラック 上下」: 黒いフレームの上と下に撮影データを載せる。
+# 「Top Bottom」: フレームの上と下に撮影データを載せる。フレームと文字の色は下の colors で変えられる。
 #
 #   ┌──────────────────────────────────────────┐
 #   │ カメラ名                          レンズ名 │ ← 上の余白
@@ -25,7 +25,7 @@ fonts:
     - "arial.ttf"
 
 colors:
-  bg: "#FFFFFF"     # フレームの色（黒）
+  bg: "#FFFFFF"     # フレームの色
   main: "#242203"   # カメラ名・レンズ名
   sub: "#242203"    # 撮影データ・地名・撮影日
 
@@ -125,5 +125,5 @@ logo:
 
 output:
   prefix: "Frame_"
-  dir_name: "processed_photos_black_top_bottom"
+  dir_name: "processed_photos_top_bottom"
   quality: 100
