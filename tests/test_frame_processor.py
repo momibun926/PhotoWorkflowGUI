@@ -4,7 +4,7 @@ from pathlib import Path
 from unittest import mock
 
 import pytest
-from PIL import Image, ImageCms, ImageDraw
+from PIL import Image, ImageCms, ImageColor, ImageDraw
 
 from conftest import ROOT, requires_exiftool, write_jpeg
 from photoworkflow_gui.core.exiftool_client import path_key
@@ -553,8 +553,8 @@ def test_focal_length_show_equivalent_validation(tmp_path):
         ImageProcessor(path)
 
 
-# ---- 上下に撮影データを載せるフレーム（black_top_bottom.yaml / layout.blocks） ----
-TOP_BOTTOM = ROOT / "black_top_bottom.yaml"
+# ---- 上下に撮影データを載せるフレーム（top_bottom.yaml / layout.blocks） ----
+TOP_BOTTOM = ROOT / "top_bottom.yaml"
 
 
 def _tb_meta(**extra):
@@ -567,9 +567,13 @@ def _tb_meta(**extra):
     return PhotoMetadata(**base)
 
 
-def _bright_pixels(img, box):
-    region = img.crop(box).convert("L")
-    return sum(region.point(lambda v: 255 if v > 128 else 0).histogram()[255:])
+def _ink_pixels(img, box, bg):
+    """box の中で、フレームの色 bg と見分けがつく点（文字・アイコン）の数。配色を変えても数えられる。"""
+    from PIL import ImageChops
+
+    region = img.crop(box)
+    diff = ImageChops.difference(region, Image.new("RGB", region.size, bg)).convert("L")
+    return sum(diff.point(lambda v: 255 if v > 64 else 0).histogram()[255:])
 
 
 def test_top_bottom_layout_draws_top_and_bottom_text():
@@ -577,13 +581,14 @@ def test_top_bottom_layout_draws_top_and_bottom_text():
     img = p.compose(Image.new("RGB", (1500, 1000), (128, 128, 128)), _tb_meta(location="Chiba, Choshi"))
     w, h = img.size
     m = p._compute_margins(1500, 1000, p._scale_reference(1500, 1000))
-    assert img.getpixel((2, 2)) == (0, 0, 0)  # 黒いフレーム
+    bg = ImageColor.getrgb(p.config.colors.bg)
+    assert img.getpixel((2, 2)) == bg  # フレームの色（YAML の colors.bg）
     # 上の余白の左右（カメラ名・レンズ名）
-    assert _bright_pixels(img, (0, 0, w // 3, m["top"])) > 0
-    assert _bright_pixels(img, (w * 2 // 3, 0, w, m["top"])) > 0
+    assert _ink_pixels(img, (0, 0, w // 3, m["top"]), bg) > 0
+    assert _ink_pixels(img, (w * 2 // 3, 0, w, m["top"]), bg) > 0
     # 下の余白の左右（撮影データ・地名と撮影日）
-    assert _bright_pixels(img, (0, h - m["bottom"], w // 2, h)) > 0
-    assert _bright_pixels(img, (w * 2 // 3, h - m["bottom"], w, h)) > 0
+    assert _ink_pixels(img, (0, h - m["bottom"], w // 2, h), bg) > 0
+    assert _ink_pixels(img, (w * 2 // 3, h - m["bottom"], w, h), bg) > 0
 
 
 def test_top_bottom_layout_without_gps_hides_location_and_icon():
@@ -593,8 +598,9 @@ def test_top_bottom_layout_without_gps_hides_location_and_icon():
     without = p.compose(src, _tb_meta())
     w, h = without.size
     bottom = (w * 2 // 3, h - 150, w, h)
-    # 地名とアイコンが無い分だけ明るい点が減り、撮影日は残る
-    assert 0 < _bright_pixels(without, bottom) < _bright_pixels(with_gps, bottom)
+    bg = ImageColor.getrgb(p.config.colors.bg)
+    # 地名とアイコンが無い分だけ文字の点が減り、撮影日は残る
+    assert 0 < _ink_pixels(without, bottom, bg) < _ink_pixels(with_gps, bottom, bg)
 
 
 @pytest.mark.parametrize("raw, fmt, expected", [
