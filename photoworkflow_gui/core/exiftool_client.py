@@ -536,7 +536,6 @@ class ExifToolClient:
         """
         # -progress: 1ファイル処理するごとに "======== ファイル [N/全体]" を出力させる（進捗表示用）
         args = ["-progress"]
-        args += [f"-geotag={gpx}" for gpx in gpx_files]
         if geosync:
             args.append(f"-geosync={geosync}")
         if max_interpolation_secs is not None:
@@ -550,16 +549,19 @@ class ExifToolClient:
             # 既にGPS緯度を持つファイルは条件不一致として書き込み対象から外す
             # （exiftool は "N files failed condition" として件数を報告する）
             args += ["-if", "not $GPSLatitude"]
+        # GPX と写真のパスはファイル（-@、UTF-8）で渡す。何百枚あってもコマンドラインの長さの上限を
+        # 超えないように、また Windows の exiftool がコマンドラインの日本語のパスを読めないため
+        paths: List[Any] = [f"-geotag={gpx}" for gpx in gpx_files]
         if files is not None:
-            # 写真の一覧はファイル（-@）で渡す（何百枚あってもコマンドラインの長さの上限を超えないように）
-            with _argfile(files) as path:
-                return self._run_streaming(args + ["-charset", "filename=utf8", "-@", path],
-                                           timeout=timeout, on_progress=on_progress, on_line=on_line)
-        for ext in extensions or []:
-            # -ext: 指定した拡張子のファイルだけを対象にする（動画など分類対象外のファイルに触れない）
-            args += ["-ext", ext.lstrip(".")]
-        return self._run_streaming(args + [str(target_dir)], timeout=timeout,
-                                   on_progress=on_progress, on_line=on_line)
+            paths += list(files)
+        else:
+            for ext in extensions or []:
+                # -ext: 指定した拡張子のファイルだけを対象にする（動画など分類対象外のファイルに触れない）
+                args += ["-ext", ext.lstrip(".")]
+            paths.append(target_dir)
+        with _argfile(paths) as path:
+            return self._run_streaming(args + ["-charset", "filename=utf8", "-@", path],
+                                       timeout=timeout, on_progress=on_progress, on_line=on_line)
 
     def _start_timeout(self, proc: subprocess.Popen, timeout: int) -> Tuple[threading.Timer, threading.Event]:
         """timeout 秒たっても終わらなければ exiftool を止めるタイマー。
@@ -673,8 +675,8 @@ class ExifToolClient:
 
 
 @contextmanager
-def _argfile(paths: List[Path]) -> Iterator[str]:
-    """exiftool の -@ に渡す、1行に1つずつパスを書いた一時ファイル（UTF-8）。使い終わったら消す。"""
+def _argfile(paths: List[Any]) -> Iterator[str]:
+    """exiftool の -@ に渡す、1行に1つずつパス（や引数）を書いた一時ファイル（UTF-8）。使い終わったら消す。"""
     fd, name = tempfile.mkstemp(prefix="photoworkflow_", suffix=".args")
     try:
         with os.fdopen(fd, "w", encoding="utf-8", newline="\n") as f:
