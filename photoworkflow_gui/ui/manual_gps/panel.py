@@ -33,10 +33,10 @@ from photoworkflow_gui.ui.manual_gps.workers import LoadedPhoto, WrittenPhoto, l
 
 logger = logging.getLogger(__name__)
 
-#: GPS の状態ごとのバッジ（文字, 色）。色は画面設計の配色に合わせる
+#: GPS の状態ごとのバッジ（文字, 地の色）
 GPS_BADGES = {
-    GPS_YES: ("GPS", "#166534"),
-    GPS_NO: ("GPSなし", "#b45309"),
+    GPS_YES: ("GPS", theme.P["GPS_YES"]),
+    GPS_NO: ("GPSなし", theme.P["GPS_NO"]),
     GPS_UNKNOWN: ("GPS ?", theme.SUBTLE.name()),
 }
 
@@ -278,10 +278,13 @@ class ManualGpsPanel(QWidget):
         bw = fm.horizontalAdvance(label) + pad_x * 2
         bh = fm.height() + pad_y * 2
         bx, by = size - bw - margin, margin
-        painter.setPen(QColor(255, 255, 255, 220))
+        # 写真の上でもバッジが見えるよう、文字と同じ色の半透明の縁を付ける
+        edge = QColor(theme.P["GPS_BADGE_TEXT"])
+        edge.setAlpha(220)
+        painter.setPen(edge)
         painter.setBrush(QColor(color))
         painter.drawRoundedRect(bx, by, bw, bh, bh / 2, bh / 2)
-        painter.setPen(QColor("#FFFFFF"))
+        painter.setPen(QColor(theme.P["GPS_BADGE_TEXT"]))
         painter.drawText(bx, by, bw, bh, Qt.AlignmentFlag.AlignCenter, label)
         painter.end()
         return QIcon(canvas)

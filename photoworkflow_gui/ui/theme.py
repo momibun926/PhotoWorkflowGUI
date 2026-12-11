@@ -1,6 +1,7 @@
 """画面の色と共通のスタイル。
 
-配色は PALETTES に名前を付けて並べ、環境変数 PHOTOWORKFLOW_THEME で選ぶ（既定は classic）。
+配色は基本の配色（BASE）と、配色ごとの違い（THEMES）で書き、環境変数 PHOTOWORKFLOW_THEME で選ぶ（既定は classic）。
+色はここで決め、ほかのファイルには直接書かない（tests/test_theme.py で確かめる）。
 状態は 完了=緑・要確認=黄・未実行=灰・失敗=赤 のバッジで出す。
 """
 
@@ -9,30 +10,43 @@ from pathlib import Path
 
 from PySide6.QtGui import QColor
 
-#: 配色の候補。値は色（#rrggbb）
-PALETTES = {
+#: 基本の配色（classic）。どの配色もこの全部のキーを持つ。値は色（#rrggbb）か、(文字色, 背景色)
+BASE = dict(
+    # 文字と線
+    INK="#111827", MUTE="#4b5563", SUBTLE="#6b7280", LINE="#dde1e6", FIELD_LINE="#c7ccd4",
+    # 地の色
+    BG="#eef0f3", PAGE="#f7f8fa", CARD="#ffffff", SIDE="#fafbfc", RULE="#e3e6ea",
+    # 差し色（操作の色）。ACCENT_TEXT は差し色の文字、HEADER_BG はカードの見出しの行の地
+    ACCENT="#1d4ed8", ACCENT_DARK="#1e3a8a", ACCENT_SOFT="#eff4ff", ON_ACCENT="#ffffff",
+    ACCENT_TEXT="#1d4ed8", HEADER_BG="#fafbfc",
+    NUMBER="#9ca3af", DISABLED_FG="#9ca3af", DISABLED_BG="#e5e7eb",
+    # 状態
+    RED="#b91c1c", WARN_FG="#92400e", WARN_BG="#fef3c7", CHANGED_BG="#fffbeb", CHANGED_LINE="#d97706",
+    # ログ（下の黒い欄）と、詳しいログ（地の色が CARD）
+    LOG_BG="#111827", LOG_TEXT="#e5e7eb", LOG_WARN="#fcd34d", LOG_ERROR="#fca5a5",
+    LOG_BUTTON="#1f2937", LOG_BUTTON_LINE="#374151",
+    LOG_VIEW_WARN="#b06000", LOG_VIEW_OK="#1e7e34",
+    # 状態のバッジとバー
+    BADGE_IDLE=("#374151", "#e5e7eb"), BADGE_RUNNING=("#1e3a8a", "#dbeafe"),
+    BADGE_DONE=("#166534", "#dcfce7"), BADGE_FAILED=("#991b1b", "#fee2e2"),
+    BAR_DONE="#16a34a", BAR_FAILED="#dc2626", BAR_TRACK="#e3e6ea",
+    # 手動GPS: サムネイルの GPS のバッジ（地の色。文字は白）と、プレビューの写真の背景
+    GPS_YES="#166534", GPS_NO="#b45309", GPS_BADGE_TEXT="#ffffff", PREVIEW_BG="#111111",
+)
+
+#: 配色ごとの、基本の配色との違い
+#: 差し色の文字（ACCENT_TEXT）とカードの見出しの地（HEADER_BG）は、書かなければ ACCENT と SIDE に合わせる
+THEMES = {
     # いまの配色（画面レイアウトの配色）
-    "classic": dict(
-        INK="#111827", MUTE="#4b5563", SUBTLE="#6b7280", LINE="#dde1e6", FIELD_LINE="#c7ccd4",
-        BG="#eef0f3", PAGE="#f7f8fa", CARD="#ffffff", SIDE="#fafbfc", RULE="#e3e6ea",
-        ACCENT="#1d4ed8", ACCENT_DARK="#1e3a8a", ACCENT_SOFT="#eff4ff", ON_ACCENT="#ffffff",
-        NUMBER="#9ca3af", DISABLED_FG="#9ca3af", DISABLED_BG="#e5e7eb",
-        RED="#b91c1c", WARN_FG="#92400e", WARN_BG="#fef3c7", CHANGED_BG="#fffbeb", CHANGED_LINE="#d97706",
-        LOG_BG="#111827", LOG_TEXT="#e5e7eb", LOG_WARN="#fcd34d", LOG_ERROR="#fca5a5",
-        LOG_BUTTON="#1f2937", LOG_BUTTON_LINE="#374151",
-        BADGE_IDLE=("#374151", "#e5e7eb"), BADGE_RUNNING=("#1e3a8a", "#dbeafe"),
-        BADGE_DONE=("#166534", "#dcfce7"), BADGE_FAILED=("#991b1b", "#fee2e2"),
-        BAR_DONE="#16a34a", BAR_FAILED="#dc2626", BAR_TRACK="#e3e6ea",
-    ),
+    "classic": {},
     # A: スレートとインディゴ（白基調で青紫を差し色に）
     "indigo": dict(
         INK="#0f172a", MUTE="#475569", SUBTLE="#64748b", LINE="#e2e8f0", FIELD_LINE="#cbd5e1",
-        BG="#f1f5f9", PAGE="#f8fafc", CARD="#ffffff", SIDE="#f8fafc", RULE="#e2e8f0",
-        ACCENT="#4f46e5", ACCENT_DARK="#3730a3", ACCENT_SOFT="#eef2ff", ON_ACCENT="#ffffff",
+        BG="#f1f5f9", PAGE="#f8fafc", SIDE="#f8fafc", RULE="#e2e8f0",
+        ACCENT="#4f46e5", ACCENT_DARK="#3730a3", ACCENT_SOFT="#eef2ff",
         NUMBER="#94a3b8", DISABLED_FG="#94a3b8", DISABLED_BG="#e2e8f0",
-        RED="#be123c", WARN_FG="#92400e", WARN_BG="#fef3c7", CHANGED_BG="#fffbeb", CHANGED_LINE="#d97706",
-        LOG_BG="#0f172a", LOG_TEXT="#e2e8f0", LOG_WARN="#fcd34d", LOG_ERROR="#fda4af",
-        LOG_BUTTON="#1e293b", LOG_BUTTON_LINE="#334155",
+        RED="#be123c",
+        LOG_BG="#0f172a", LOG_TEXT="#e2e8f0", LOG_ERROR="#fda4af", LOG_BUTTON="#1e293b", LOG_BUTTON_LINE="#334155",
         BADGE_IDLE=("#334155", "#e2e8f0"), BADGE_RUNNING=("#3730a3", "#e0e7ff"),
         BADGE_DONE=("#047857", "#d1fae5"), BADGE_FAILED=("#9f1239", "#ffe4e6"),
         BAR_DONE="#10b981", BAR_FAILED="#e11d48", BAR_TRACK="#e2e8f0",
@@ -40,55 +54,64 @@ PALETTES = {
     # B: ニュートラルなグレーとティール（落ち着いた緑青を1色だけ）
     "teal": dict(
         INK="#18181b", MUTE="#52525b", SUBTLE="#71717a", LINE="#e4e4e7", FIELD_LINE="#d4d4d8",
-        BG="#f4f4f5", PAGE="#fafafa", CARD="#ffffff", SIDE="#fafafa", RULE="#e4e4e7",
-        ACCENT="#0f766e", ACCENT_DARK="#115e59", ACCENT_SOFT="#f0fdfa", ON_ACCENT="#ffffff",
+        BG="#f4f4f5", PAGE="#fafafa", SIDE="#fafafa", RULE="#e4e4e7",
+        ACCENT="#0f766e", ACCENT_DARK="#115e59", ACCENT_SOFT="#f0fdfa",
         NUMBER="#a1a1aa", DISABLED_FG="#a1a1aa", DISABLED_BG="#e4e4e7",
-        RED="#b91c1c", WARN_FG="#92400e", WARN_BG="#fef3c7", CHANGED_BG="#fffbeb", CHANGED_LINE="#d97706",
-        LOG_BG="#18181b", LOG_TEXT="#e4e4e7", LOG_WARN="#fcd34d", LOG_ERROR="#fca5a5",
-        LOG_BUTTON="#27272a", LOG_BUTTON_LINE="#3f3f46",
+        LOG_BG="#18181b", LOG_TEXT="#e4e4e7", LOG_BUTTON="#27272a", LOG_BUTTON_LINE="#3f3f46",
         BADGE_IDLE=("#3f3f46", "#e4e4e7"), BADGE_RUNNING=("#115e59", "#ccfbf1"),
-        BADGE_DONE=("#166534", "#dcfce7"), BADGE_FAILED=("#991b1b", "#fee2e2"),
-        BAR_DONE="#14b8a6", BAR_FAILED="#dc2626", BAR_TRACK="#e4e4e7",
+        BAR_DONE="#14b8a6", BAR_TRACK="#e4e4e7",
     ),
     # C: 落ち着いたダーク（グラファイトに明るい青）
     "dark": dict(
         INK="#e6e8ec", MUTE="#a3a9b5", SUBTLE="#8a91a0", LINE="#2b303b", FIELD_LINE="#3b4250",
         BG="#0e1116", PAGE="#13161c", CARD="#1a1e26", SIDE="#1e232c", RULE="#2b303b",
-        ACCENT="#3f6fdc", ACCENT_DARK="#345dc0", ACCENT_SOFT="#1f2b44", ON_ACCENT="#ffffff",
+        ACCENT="#3f6fdc", ACCENT_DARK="#345dc0", ACCENT_SOFT="#1f2b44",
+        ACCENT_TEXT="#8fb0ff", HEADER_BG="#20252f",
         NUMBER="#5c6372", DISABLED_FG="#5c6372", DISABLED_BG="#262b35",
         RED="#f87171", WARN_FG="#fbbf24", WARN_BG="#3a2e12", CHANGED_BG="#2a2414", CHANGED_LINE="#d9a13b",
-        LOG_BG="#0b0d11", LOG_TEXT="#d6d9df", LOG_WARN="#fcd34d", LOG_ERROR="#fca5a5",
-        LOG_BUTTON="#1a1e26", LOG_BUTTON_LINE="#323846",
+        LOG_BG="#0b0d11", LOG_TEXT="#d6d9df", LOG_BUTTON="#1a1e26", LOG_BUTTON_LINE="#323846",
+        LOG_VIEW_WARN="#fbbf24", LOG_VIEW_OK="#4ade80",
         BADGE_IDLE=("#c3c8d2", "#2a2f3a"), BADGE_RUNNING=("#bcd0ff", "#1f2b44"),
         BADGE_DONE=("#86efac", "#14301f"), BADGE_FAILED=("#fca5a5", "#3b1717"),
         BAR_DONE="#22c55e", BAR_FAILED="#ef4444", BAR_TRACK="#2b303b",
-        ACCENT_TEXT="#8fb0ff", HEADER_BG="#20252f", LOG_VIEW_WARN="#fbbf24", LOG_VIEW_OK="#4ade80",
     ),
     # D: あたたかいグレーとテラコッタ（写真のプリントのような温かみ）
     "terracotta": dict(
         INK="#1c1917", MUTE="#57534e", SUBTLE="#78716c", LINE="#e7e2dc", FIELD_LINE="#d6d0c8",
-        BG="#f3f0ec", PAGE="#faf8f5", CARD="#ffffff", SIDE="#fbf9f6", RULE="#ebe5de",
-        ACCENT="#c2410c", ACCENT_DARK="#9a3412", ACCENT_SOFT="#fff4ec", ON_ACCENT="#ffffff",
+        BG="#f3f0ec", PAGE="#faf8f5", SIDE="#fbf9f6", RULE="#ebe5de",
+        ACCENT="#c2410c", ACCENT_DARK="#9a3412", ACCENT_SOFT="#fff4ec",
         NUMBER="#a8a29e", DISABLED_FG="#a8a29e", DISABLED_BG="#ebe5de",
-        RED="#b91c1c", WARN_FG="#92400e", WARN_BG="#fef3c7", CHANGED_BG="#fffbeb", CHANGED_LINE="#d97706",
-        LOG_BG="#1c1917", LOG_TEXT="#e7e5e4", LOG_WARN="#fcd34d", LOG_ERROR="#fca5a5",
-        LOG_BUTTON="#292524", LOG_BUTTON_LINE="#44403c",
+        LOG_BG="#1c1917", LOG_TEXT="#e7e5e4", LOG_BUTTON="#292524", LOG_BUTTON_LINE="#44403c",
         BADGE_IDLE=("#44403c", "#ebe5de"), BADGE_RUNNING=("#9a3412", "#ffedd5"),
-        BADGE_DONE=("#166534", "#dcfce7"), BADGE_FAILED=("#991b1b", "#fee2e2"),
-        BAR_DONE="#16a34a", BAR_FAILED="#dc2626", BAR_TRACK="#ebe5de",
+        BAR_TRACK="#ebe5de",
     ),
 }
+
+#: 書かなければほかのキーに合わせるもの（キー → 合わせる先）
+FOLLOWS = {"ACCENT_TEXT": "ACCENT", "HEADER_BG": "SIDE"}
+
+
+def palette(name: str) -> dict:
+    """配色 name の全部の色（基本の配色に違いを重ねたもの）。知らない名前は KeyError。"""
+    diff = THEMES[name]
+    unknown = set(diff) - set(BASE)
+    if unknown:
+        raise KeyError(f"配色 {name} に知らない色の名前があります: {', '.join(sorted(unknown))}")
+    colors = {**BASE, **diff}
+    for key, source in FOLLOWS.items():
+        if key not in diff:
+            colors[key] = colors[source]
+    return colors
+
+
+#: 配色の候補（名前 → 全部の色）
+PALETTES = {name: palette(name) for name in THEMES}
 
 DEFAULT_THEME = "classic"
 THEME_NAME = os.environ.get("PHOTOWORKFLOW_THEME", DEFAULT_THEME)
 if THEME_NAME not in PALETTES:
     THEME_NAME = DEFAULT_THEME
 P = dict(PALETTES[THEME_NAME])
-# 明るい配色では、差し色の文字は差し色そのもの。ダークでは読みやすい明るめの色を別に決めている
-P.setdefault("ACCENT_TEXT", P["ACCENT"])
-P.setdefault("HEADER_BG", P["SIDE"])       # カードの見出しの行の地
-P.setdefault("LOG_VIEW_WARN", "#b06000")   # 詳しいログ（地の色が CARD）の警告
-P.setdefault("LOG_VIEW_OK", "#1e7e34")
 
 INK = QColor(P["INK"])
 MUTE = QColor(P["MUTE"])
@@ -99,9 +122,9 @@ BG = QColor(P["BG"])
 PAGE = QColor(P["PAGE"])
 CARD = QColor(P["CARD"])
 SIDE = QColor(P["SIDE"])
-BLUE = QColor(P["ACCENT"])  # 操作の色（名前は classic の青のまま）
-BLUE_DARK = QColor(P["ACCENT_DARK"])
-BLUE_SOFT = QColor(P["ACCENT_SOFT"])
+ACCENT = QColor(P["ACCENT"])  # 操作の色
+ACCENT_DARK = QColor(P["ACCENT_DARK"])
+ACCENT_SOFT = QColor(P["ACCENT_SOFT"])
 ACCENT_TEXT = QColor(P["ACCENT_TEXT"])
 RED = QColor(P["RED"])
 CHANGED_BG = QColor(P["CHANGED_BG"])
@@ -120,7 +143,7 @@ BADGES = {
     "failed": P["BADGE_FAILED"],
 }
 #: 状態ごとのバーの色
-BAR_COLORS = {"idle": BLUE.name(), "running": BLUE.name(), "done": P["BAR_DONE"],
+BAR_COLORS = {"idle": ACCENT.name(), "running": ACCENT.name(), "done": P["BAR_DONE"],
               "attention": P["BAR_DONE"], "failed": P["BAR_FAILED"]}
 
 #: チェックボックスのチェック印（白）。スタイルシートの url() は / 区切りで書く
@@ -137,11 +160,11 @@ QWidget {{
 QMenuBar, QMenu, QAbstractItemView, QToolTip {{
     background: {CARD.name()};
     color: {INK.name()};
-    selection-background-color: {BLUE_SOFT.name()};
+    selection-background-color: {ACCENT_SOFT.name()};
     selection-color: {INK.name()};
 }}
 QMenuBar::item:selected, QMenu::item:selected {{
-    background: {BLUE_SOFT.name()};
+    background: {ACCENT_SOFT.name()};
 }}
 QScrollBar:vertical {{
     background: transparent;
@@ -186,16 +209,16 @@ QCheckBox::indicator {{
     background: {CARD.name()};
 }}
 QCheckBox::indicator:hover {{
-    border-color: {BLUE.name()};
+    border-color: {ACCENT.name()};
 }}
 QCheckBox::indicator:checked {{
-    border-color: {BLUE.name()};
-    background: {BLUE.name()};
+    border-color: {ACCENT.name()};
+    background: {ACCENT.name()};
     image: url("{CHECK_MARK}");
 }}
 QCheckBox::indicator:checked:hover {{
-    border-color: {BLUE_DARK.name()};
-    background: {BLUE_DARK.name()};
+    border-color: {ACCENT_DARK.name()};
+    background: {ACCENT_DARK.name()};
 }}
 QCheckBox::indicator:disabled {{
     border-color: {P['RULE']};
@@ -273,7 +296,7 @@ QLabel#stepNumber {{
     font-size: 15px;
     font-weight: 700;
     color: {P['ON_ACCENT']};
-    background: {BLUE.name()};
+    background: {ACCENT.name()};
     border-radius: 8px;
     min-width: 28px;
     max-width: 28px;
@@ -346,15 +369,15 @@ QPushButton#smallButton {{
     font-size: 12px;
 }}
 QPushButton:hover {{
-    border-color: {BLUE.name()};
+    border-color: {ACCENT.name()};
 }}
 QPushButton:disabled {{
     color: {P['DISABLED_FG']};
     border-color: {P['RULE']};
 }}
 QPushButton#primaryButton {{
-    background: {BLUE.name()};
-    border-color: {BLUE.name()};
+    background: {ACCENT.name()};
+    border-color: {ACCENT.name()};
     color: {P['ON_ACCENT']};
 }}
 QPushButton#primaryButton:disabled {{
@@ -366,18 +389,18 @@ QPushButton#runButton {{
     min-height: 34px;
     border: none;
     border-radius: 8px;
-    background: {BLUE.name()};
+    background: {ACCENT.name()};
     color: {P['ON_ACCENT']};
     font-size: 14px;
     font-weight: 700;
 }}
 QPushButton#runButton:hover {{
-    background: {BLUE_DARK.name()};
+    background: {ACCENT_DARK.name()};
 }}
 QPushButton#runButton[ghost="true"] {{
     background: {CARD.name()};
     color: {ACCENT_TEXT.name()};
-    border: 1.5px solid {BLUE.name()};
+    border: 1.5px solid {ACCENT.name()};
 }}
 QPushButton#runButton:disabled {{
     background: {P['DISABLED_BG']};
@@ -402,8 +425,8 @@ QRadioButton {{
     border-radius: 6px;
 }}
 QRadioButton:checked {{
-    border: 1.5px solid {BLUE.name()};
-    background: {BLUE_SOFT.name()};
+    border: 1.5px solid {ACCENT.name()};
+    background: {ACCENT_SOFT.name()};
     font-weight: 700;
 }}
 QProgressBar {{
@@ -449,8 +472,8 @@ QListWidget#thumbList {{
     border-radius: 6px;
 }}
 QListWidget#thumbList::item:selected {{
-    background: {BLUE_SOFT.name()};
-    border: 2px solid {BLUE.name()};
+    background: {ACCENT_SOFT.name()};
+    border: 2px solid {ACCENT.name()};
     color: {INK.name()};
 }}
 /* ---- ダイアログ（名前を付けて保存・設定の管理・フォルダの流れ・フレームのプレビュー） ---- */
@@ -487,7 +510,7 @@ QFrame#presetRow {{
     border-bottom: 1px solid {BG.name()};
 }}
 QFrame#presetRow[current="true"] {{
-    background: {BLUE_SOFT.name()};
+    background: {ACCENT_SOFT.name()};
 }}
 QFrame#presetList {{
     border: 1px solid {LINE.name()};
@@ -524,4 +547,4 @@ def apply(app) -> None:
 
 def bar_style(state: str) -> str:
     """状態ごとのバーの色（QProgressBar に個別に設定する）。"""
-    return f"QProgressBar::chunk {{ background: {BAR_COLORS.get(state, BLUE.name())}; border-radius: 4px; }}"
+    return f"QProgressBar::chunk {{ background: {BAR_COLORS.get(state, ACCENT.name())}; border-radius: 4px; }}"

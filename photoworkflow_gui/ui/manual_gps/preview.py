@@ -22,7 +22,7 @@ class PreviewDialog(QDialog):
         layout = QHBoxLayout(self)
         self.image_label = QLabel("読み込み中...")
         self.image_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        self.image_label.setStyleSheet("background-color: #111111;")
+        self.image_label.setStyleSheet(f"background-color: {theme.P['PREVIEW_BG']};")
         layout.addWidget(self.image_label, 4)
         info = QFrame()
         info.setFixedWidth(300)
