@@ -70,6 +70,20 @@ class GpsTagResult(StepResult):
 
 
 @dataclass(frozen=True)
+class ManualGpsResult(StepResult):
+    """3 手動GPS情報付与（地図で選んだ位置の書き込み1回分）。"""
+
+    written: int = 0     # 書き込めた写真
+    failed: int = 0      # 書き込めなかった写真
+    lat: float = 0.0     # 書き込んだ位置
+    lng: float = 0.0
+
+    @property
+    def attention(self) -> bool:
+        return self.failed > 0
+
+
+@dataclass(frozen=True)
 class CopyResult(StepResult):
     """4 写真整理・コピー。"""
 

@@ -27,7 +27,8 @@ from PySide6.QtWidgets import (
 
 from photoworkflow_gui.ui import theme
 from photoworkflow_gui.ui.manual_gps.map_page import MAP_HTML
-from photoworkflow_gui.ui.manual_gps.workers import GPS_NO, GPS_UNKNOWN, GPS_YES, LoadWorker, WriteWorker
+from photoworkflow_gui.core.manual_gps import GPS_NO, GPS_UNKNOWN, GPS_YES
+from photoworkflow_gui.ui.manual_gps.workers import LoadWorker, WriteWorker
 
 logger = logging.getLogger(__name__)
 

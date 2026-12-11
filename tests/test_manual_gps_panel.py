@@ -6,7 +6,7 @@ from conftest import EXIFTOOL, requires_exiftool, write_jpeg
 
 from photoworkflow_gui.ui.manual_gps import ManualGpsPanel
 from photoworkflow_gui.ui.manual_gps.panel import ROLE_GPS
-from photoworkflow_gui.ui.manual_gps.workers import GPS_NO, GPS_YES
+from photoworkflow_gui.core.manual_gps import GPS_NO, GPS_YES
 
 
 @requires_exiftool
