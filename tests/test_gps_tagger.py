@@ -125,7 +125,9 @@ def test_each_photo_gets_a_status(tmp_path, make_config):
     write_jpeg(folder / "c_nodate.jpg")
     write_jpeg(folder / "d_hasgps.jpg", DateTimeOriginal="2026:11:01 10:30:00",
                GPSLatitude=1, GPSLatitudeRef="N", GPSLongitude=1, GPSLongitudeRef="E")
-    write_jpeg(folder / "e_fake.jpg", DateTimeOriginal="2026:11:01 10:30:00").rename(folder / "e_fake.dng")
+    # 時間帯を書いておかないと PC のタイムゾーンで読まれ、範囲外になって書き込みエラーまで進まない
+    write_jpeg(folder / "e_fake.jpg", DateTimeOriginal="2026:11:01 10:30:00",
+               OffsetTimeOriginal="+09:00").rename(folder / "e_fake.dng")
 
     statuses = {}
     result, _ = gps_tagger.geotag_photos(
@@ -162,3 +164,35 @@ def test_many_photos_are_passed_in_a_file(tmp_path, make_config):
         write_jpeg(folder / name, DateTimeOriginal="2026:11:01 10:30:00", OffsetTimeOriginal="+09:00")
     result, _ = gps_tagger.geotag_photos(folder, [gpx], config)
     assert result.updated == 2
+
+
+def test_parse_exiftool_version():
+    from photoworkflow_gui.core.exiftool_client import parse_version
+
+    assert parse_version("13.18\n") == (13, 18)
+    assert parse_version("12.76") == (12, 76)
+    assert parse_version("") is None
+    assert parse_version("not a version") is None
+
+
+def test_old_exiftool_warning():
+    """13.18 より前の exiftool は写真のタイムゾーンを使わないので、更新を促す。"""
+    message = gps_tagger.old_exiftool_warning((12, 76))
+    assert message and "12.76" in message and "13.18" in message
+    assert gps_tagger.old_exiftool_warning((13, 18)) is None
+    assert gps_tagger.old_exiftool_warning((13, 40)) is None
+    assert gps_tagger.old_exiftool_warning(None) is None
+
+
+def test_apply_gps_tags_warns_on_old_exiftool(tmp_path, make_config, monkeypatch):
+    from photoworkflow_gui.core.exiftool_client import ExifToolClient
+
+    warnings = []
+    monkeypatch.setattr(ExifToolClient, "version", lambda self: (12, 76))
+    monkeypatch.setattr(gps_tagger.console, "warning", warnings.append)
+    monkeypatch.setattr(gps_tagger, "geotag_photos",
+                        lambda *a, **k: (gps_tagger.GeotagResult(), None))
+    gpx = tmp_path / "t.gpx"
+    gpx.write_text("<gpx/>", encoding="utf-8")
+    gps_tagger.apply_gps_tags(tmp_path, [gpx], config=make_config())
+    assert len(warnings) == 1 and "13.18" in warnings[0]

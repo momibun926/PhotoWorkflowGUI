@@ -29,7 +29,7 @@
 
 - Windows
 - Python 3.12
-- [ExifTool](https://exiftool.org/)（別にインストールし、`config.json` にパスを書きます）
+- [ExifTool](https://exiftool.org/) 13.18 以上（別にインストールし、`config.json` にパスを書きます。これより古い版は写真のタイムゾーンを使わないため、PC と違う時間帯で撮った写真の位置がずれます。古い版のときは位置情報書き込みのログ欄に警告が出ます）
 
 ## インストール
 

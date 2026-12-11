@@ -38,6 +38,10 @@ REASON_OTHER = "その他"
 # サマリーに表示するファイル名の最大件数（多すぎると画面が流れてしまうため）
 MAX_LIST_FILES = 20
 
+# 写真のタイムゾーン（OffsetTimeOriginal）を使って位置を合わせる exiftool の最も古い版。
+# これより前の版は撮影時刻を PC のタイムゾーンで読むため、PC と違う時間帯で撮った写真の位置がずれる
+MIN_TIMEZONE_VERSION = (13, 18)
+
 
 @dataclass
 class GeotagResult:
@@ -235,7 +239,7 @@ def geotag_photos(
     """
     et = ExifToolClient(config=config)
     # カメラ時計のずれ補正値（"GPS時刻 − カメラ時刻"）。未設定なら None＝補正なし。
-    # ※タイムゾーンは exiftool が写真の OffsetTimeOriginal（なければPCの設定）から
+    # ※タイムゾーンは exiftool（13.18 以上）が写真の OffsetTimeOriginal（なければPCの設定）から
     #   自動で扱うため、ここで +09:00 のような値を渡してはいけない
     #   （以前の "+09:00" は exiftool に「+9分」と解釈され、位置が9分ずれていた）
     geosync = config.get_camera_clock_offset() if config is not None else None
@@ -350,6 +354,15 @@ def _print_summary(gpx_count: int, geosync: Optional[str], result: GeotagResult,
     console.step_end(TITLE, started)
 
 
+def old_exiftool_warning(version: Optional[Tuple[int, int]]) -> Optional[str]:
+    """exiftool が古く、写真のタイムゾーンを使わない版なら、利用者に出す警告の文を返す。"""
+    if version is None or version >= MIN_TIMEZONE_VERSION:
+        return None
+    need = ".".join(map(str, MIN_TIMEZONE_VERSION))
+    return (f"exiftool {version[0]}.{version[1]:02d} は写真のタイムゾーンを使わず、PC のタイムゾーンで撮影時刻を読みます。"
+            f"PC と違う時間帯で撮った写真は位置がずれるので、exiftool を {need} 以上に更新してください")
+
+
 def apply_gps_tags(from_camera_dir: Path, gpx_files: List[Path], config: Optional[Any] = None) -> bool:
     """GPX ファイルをもとに写真へ位置情報を書き込み、進み具合とまとめを画面に表示する。
 
@@ -383,6 +396,13 @@ def apply_gps_tags(from_camera_dir: Path, gpx_files: List[Path], config: Optiona
         return False
 
     logger.info("%d 件の GPX ファイルを検出しました", len(gpx_files))
+    try:
+        warning = old_exiftool_warning(ExifToolClient(config=config).version())
+    except ExifToolError:
+        warning = None  # exiftool を起動できないときは、この後の書き込みでエラーとして知らせる
+    if warning:
+        logger.warning(warning, extra=ON_SCREEN)
+        console.warning(warning)
     progress: Optional[console.Progress] = None
 
     def on_start(targets: List[Path]) -> None:

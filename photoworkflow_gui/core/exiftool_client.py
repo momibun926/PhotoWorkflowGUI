@@ -74,6 +74,12 @@ def _chunk_by_cmdline_length(items: List[str], fixed_args: List[str], limit: int
     return chunks
 
 
+def parse_version(text: str) -> Optional[Tuple[int, int]]:
+    """exiftool -ver の出力（"13.18" など）を (13, 18) にする。読めなければ None。"""
+    match = re.match(r"\s*(\d+)\.(\d+)", text or "")
+    return (int(match.group(1)), int(match.group(2))) if match else None
+
+
 class ExifToolError(Exception):
     """exiftool呼び出しに関するエラー。"""
 
@@ -381,6 +387,10 @@ class ExifToolClient:
         except ExifToolError as e:
             logger.error("タグ取得失敗 (%s): %s", file_path.name, e)
             return ""
+
+    def version(self) -> Optional[Tuple[int, int]]:
+        """exiftool の版を (13, 18) のような組で返す。調べられなければ None。"""
+        return parse_version(self.run_raw(["-ver"]))
 
     def run_raw(self, args: List[str], timeout: int = DEFAULT_TIMEOUT_SHORT) -> str:
         """任意のexiftool引数を実行してテキスト出力を返す（他メソッドで表現しにくい特殊用途向け）。
