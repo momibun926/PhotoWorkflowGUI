@@ -17,6 +17,7 @@ from PySide6.QtWidgets import (
 )
 
 from photoworkflow_gui.core.events import ExifExportResult
+from photoworkflow_gui.core.folder_flow import copy_target_fields
 from photoworkflow_gui.core.frame_catalog import FrameCatalog
 from photoworkflow_gui.core.steps import StepInfo
 from photoworkflow_gui.core.workflow import EXIF_TSV_NAME
@@ -87,16 +88,7 @@ class CardsMixin:
 
     def _copy_target_fields(self):
         """JPEG の追加のコピー先の欄（ラベル, キー）。config.json の書き方に合わせる。"""
-        if self.config is None:
-            return []
-        targets = self.config.config.get("copy_targets")
-        if isinstance(targets, list):
-            single = len(targets) == 1
-            return [("JPEGバックアップ" if single else f"JPEGバックアップ（{t.get('name', i + 1)}）",
-                     f"copy_targets.{i}.path") for i, t in enumerate(targets) if isinstance(t, dict)]
-        if (self.config.config.get("directories") or {}).get("to_amazon_jpeg"):
-            return [("JPEGバックアップ", "directories.to_amazon_jpeg")]
-        return []
+        return copy_target_fields(self.config)
 
     def _card_exif_export(self, step: StepInfo) -> StepCard:
         card = StepCard(step)

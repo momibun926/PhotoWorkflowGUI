@@ -130,6 +130,10 @@ PhotoWorkflowGUI/
 │  │  ├─ presets.py         保存した設定（presets フォルダ）の読み書き
 │  │  ├─ console.py         処理の表示。set_sink() で GUI のログ欄へ流す
 │  │  ├─ events.py          処理から画面へ渡す、型の付いたお知らせ・進み具合・結果（StepEvents・StepResult）
+│  │  ├─ frame_catalog.py   frames/ のフレームの一覧と、設定値からのパスの解決
+│  │  ├─ frame_preview.py   フレームのプレビューの画像を作る（保存はしない）
+│  │  ├─ folder_flow.py     フォルダの流れの図に出すフォルダを、欄の値から組み立てる
+│  │  ├─ manual_gps.py      手動GPS情報付与の読み取りと書き込み
 │  │  └─ ...                gpx_importer / gps_tagger / photo_copier / exif_exporter / frame_processor など
 │  ├─ resources/            アプリのアイコン（app_icon.svg が元の図。png・ico は書き出したもの）とチェックボックスの印（check.svg）
 │  └─ ui/                   画面
@@ -159,7 +163,7 @@ PhotoWorkflowGUI/
 ```
 
 - `core/` には CUI 版の `modules/` の処理を移してあります。CUI 版から変えたのは、表示の出力先を切り替えられるようにした `console.py`、画面のログ欄へも流せるようにした `logging_config.py`、アプリのフォルダの場所だけです。
-- `ui/` には画面だけを置き、処理は `core/workflow.py` を通して呼び出します。
+- `ui/` には画面だけを置き、処理は `core/` の関数を通して呼び出します。`core/` は PySide6 を使いません（`tests/test_core_without_qt.py` で確かめています）。
 
 ## CUI 版からの主な違い
 

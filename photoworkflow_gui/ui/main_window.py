@@ -27,6 +27,7 @@ from PySide6.QtWidgets import (
 
 from photoworkflow_gui import __version__
 from photoworkflow_gui.core.config_manager import ConfigManager
+from photoworkflow_gui.core.folder_flow import FlowValues, build_flow_values
 from photoworkflow_gui.core.events import (
     CopyResult, ExifExportResult, FrameResult, GpsTagResult, GpxImportResult, Level, StepResult,
 )
@@ -48,11 +49,7 @@ from photoworkflow_gui.core.workflow import (
     with_overrides,
 )
 from photoworkflow_gui.ui.background import BackgroundTask
-from photoworkflow_gui.ui.folder_flow import (
-    FlowValues,
-    FolderFlowDialog,
-    frame_dir_name,
-)
+from photoworkflow_gui.ui.folder_flow import FolderFlowDialog
 from photoworkflow_gui.ui.frame_preview import FramePreviewDialog
 from photoworkflow_gui.ui.log_panel import (
     ERROR,
@@ -328,29 +325,7 @@ class MainWindow(CardsMixin, PresetsMixin, QMainWindow):
     # ------------------------------------------------------------------
     def flow_values(self) -> FlowValues:
         """今の欄の値から、フォルダの流れの図に出すフォルダを集める。"""
-        values = self.current_values()
-
-        def get(card: str, key: str, default: Any = "") -> Any:
-            value = values.get(card, {}).get(key)
-            return default if value is None or value == "" else value
-
-        targets = []
-        labels = dict((key, label) for label, key in self._copy_target_fields())
-        for key, label in labels.items():
-            name = label.replace("JPEGバックアップ", "バックアップ").replace("（", " ").replace("）", "").strip()
-            targets.append((name, str(get("copy", key))))
-        flame = get("frame", "external_tools.flame_config")
-        return FlowValues(
-            gpx_source=str(get("gpx_import", "gpx_import.source_dir")),
-            from_camera=str(get("copy", "directories.from_camera")),
-            base=str(get("copy", "directories.base")),
-            to_note=str(get("copy", "directories.to_note")),
-            targets=targets,
-            trash_sources=bool(get("copy", "copy.trash_sources", True)),
-            frame_source=str(get("frame", "directories.to_note")),
-            frame_dir_name=frame_dir_name(str(self.config.resolve_frame(flame))) if flame and self.config else "",
-            exif_source=str(get("exif_export", "directories.to_note")),
-        )
+        return build_flow_values(self.current_values(), self.config)
 
     @Slot()
     def show_folder_flow(self) -> Optional[FolderFlowDialog]:

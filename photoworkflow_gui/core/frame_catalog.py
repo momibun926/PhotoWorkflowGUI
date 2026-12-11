@@ -42,6 +42,18 @@ def display_name(path: Path) -> str:
     return path.stem.replace("_example", "").replace("_", " ").title()
 
 
+def output_dir_name(path: Path) -> str:
+    """フレームの YAML の output.dir_name（フレーム付き画像を入れるフォルダの名前）。読めなければ空。"""
+    try:
+        import yaml
+
+        with open(path, encoding="utf-8") as f:
+            data = yaml.safe_load(f) or {}
+        return str((data.get("output") or {}).get("dir_name") or "")
+    except Exception:  # noqa: BLE001  名前が読めなければ空（呼ぶ側でフォルダを除外しないだけ）
+        return ""
+
+
 class FrameCatalog:
     """frames/ フォルダにあるフレームの一覧と、設定値からのパスの解決を受け持つ。"""
 

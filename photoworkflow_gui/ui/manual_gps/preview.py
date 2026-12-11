@@ -8,20 +8,9 @@ from PySide6.QtCore import Qt, QTimer
 from PySide6.QtGui import QImage, QPixmap
 from PySide6.QtWidgets import QDialog, QFrame, QHBoxLayout, QLabel, QVBoxLayout, QWidget
 
-from photoworkflow_gui.core.exiftool_client import ExifToolClient
+from photoworkflow_gui.core import manual_gps
 from photoworkflow_gui.ui import theme
-from photoworkflow_gui.ui.manual_gps.workers import apply_orientation, target_extensions
-
-EXIF_TAGS = ["Model", "LensID", "LensModel", "ExposureTime", "FNumber",
-             "ISO", "FocalLength", "DateTimeOriginal", "ImageSize"]
-
-
-def format_technical_terms(text: str) -> str:
-    """カメラ・レンズ名の表記ゆれを直す（例: Z50_2 → Z50II）。"""
-    if not text:
-        return ""
-    return (text.replace("Z50_2", "Z50II").replace("Z50 2", "Z50II").replace("Z50ii", "Z50II")
-            .replace("dx", "DX").replace("vr", "VR"))
+from photoworkflow_gui.ui.manual_gps.workers import apply_orientation
 
 
 class PreviewDialog(QDialog):
@@ -53,31 +42,23 @@ class PreviewDialog(QDialog):
         QTimer.singleShot(100, self.load_content)
 
     def load_content(self) -> None:
-        et = ExifToolClient(config=self.config)
-        self._load_image(et)
-        self._load_exif(et)
+        self._load_image()
+        self._load_exif()
 
-    def _load_exif(self, et: ExifToolClient) -> None:
+    def _load_exif(self) -> None:
         try:
-            res = et.get_tags_text(Path(self.path), EXIF_TAGS)
-            rows = []
-            for line in res.strip().split("\n"):
-                if ":" in line:
-                    key, val = line.split(":", 1)
-                    rows.append(f"<b style='color:{theme.MUTE.name()};'>{key.strip()}</b><br>"
-                                f"{format_technical_terms(val.strip())}")
+            rows = [f"<b style='color:{theme.MUTE.name()};'>{key}</b><br>{val}"
+                    for key, val in manual_gps.exif_rows(Path(self.path), self.config)]
             self.exif_label.setText("<br><br>".join(rows) or "EXIF 情報が見つかりませんでした。")
         except Exception as e:  # noqa: BLE001
             self.exif_label.setText(f"EXIF 取得エラー: {e}")
 
-    def _load_image(self, et: ExifToolClient) -> None:
+    def _load_image(self) -> None:
         try:
-            res = et.run_raw(["-Orientation", "-n", "-S", self.path])
-            orientation = int(res.split(": ")[1]) if "Orientation:" in res else 1
-            _, raw_exts = target_extensions(self.config)
-            if os.path.splitext(self.path)[1].lower() in raw_exts:
-                data = (et.get_binary_tag(Path(self.path), "JpgFromRaw")
-                        or et.get_binary_tag(Path(self.path), "PreviewImage"))
+            orientation = manual_gps.read_orientation(Path(self.path), self.config)
+            if manual_gps.is_raw(self.path, self.config):
+                data = manual_gps.embedded_preview(Path(self.path), self.config,
+                                                   tags=("JpgFromRaw", "PreviewImage"), use_rawpy=False)
                 img = QImage.fromData(data) if data else QImage()
             else:
                 img = QImage(self.path)

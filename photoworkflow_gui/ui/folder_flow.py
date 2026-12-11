@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import html
 import os
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from typing import List, Optional, Tuple
 
 from PySide6.QtCore import QPointF, QRectF, QSize, Qt
@@ -23,6 +23,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from photoworkflow_gui.core.folder_flow import FlowValues
 from photoworkflow_gui.ui import theme
 
 #: 箱の種類（背景, 枠, 枠の太さ, 点線か）
@@ -33,33 +34,6 @@ LIGHT = (theme.P["SIDE"], theme.P["FIELD_LINE"], 1, False)
 
 ARROW = QColor(theme.P["SUBTLE"])
 MONO = "Consolas, 'BIZ UDGothic', monospace"
-
-
-@dataclass
-class FlowValues:
-    """図に出すフォルダ。メイン画面の各カードの欄の値から作る。"""
-
-    gpx_source: str = ""
-    from_camera: str = ""
-    base: str = ""
-    to_note: str = ""
-    targets: List[Tuple[str, str]] = field(default_factory=list)  # (名前, パス)
-    trash_sources: bool = True
-    frame_source: str = ""
-    frame_dir_name: str = ""
-    exif_source: str = ""
-
-
-def frame_dir_name(yaml_path: str) -> str:
-    """フレームの設定（YAML）から、フレーム付き画像を入れるフォルダの名前を読む。読めなければ空。"""
-    try:
-        import yaml
-
-        with open(yaml_path, encoding="utf-8") as f:
-            data = yaml.safe_load(f) or {}
-        return str((data.get("output") or {}).get("dir_name") or "")
-    except Exception:  # noqa: BLE001  説明用なので、読めなければ名前を出さないだけ
-        return ""
 
 
 def _same(a: str, b: str) -> bool:

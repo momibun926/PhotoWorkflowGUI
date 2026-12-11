@@ -4,7 +4,7 @@ from conftest import requires_exiftool, write_jpeg
 from test_main_window import _write_config
 
 from photoworkflow_gui.core.config_manager import APP_DIR
-from photoworkflow_gui.ui.frame_preview import render_preview
+from photoworkflow_gui.core.frame_preview import render_preview
 from photoworkflow_gui.ui.main_window import MainWindow
 
 

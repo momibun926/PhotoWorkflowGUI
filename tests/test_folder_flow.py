@@ -35,3 +35,22 @@ def test_flow_without_trash(qtbot):
     text = " ".join(canvas.box_titles())
     assert "そのまま残す" in text
     assert "④ の note 用と同じフォルダ" in text
+
+
+def test_build_flow_values_from_card_values(make_config):
+    from photoworkflow_gui.core.folder_flow import build_flow_values, copy_target_fields, target_name
+
+    config = make_config(copy_targets=[{"name": "amazon", "path": "C:/a"}, {"name": "nas", "path": "C:/n"}],
+                         external_tools={"exiftool": "exiftool", "flame_config": "standard.yaml"})
+    assert copy_target_fields(config) == [("JPEGバックアップ（amazon）", "copy_targets.0.path"),
+                                          ("JPEGバックアップ（nas）", "copy_targets.1.path")]
+    assert target_name("JPEGバックアップ（amazon）") == "バックアップ amazon"
+    values = build_flow_values({
+        "copy": {"directories.from_camera": "C:/cam", "copy_targets.0.path": "D:/amz", "copy.trash_sources": False},
+        "frame": {"directories.to_note": "C:/note", "external_tools.flame_config": "standard.yaml"},
+    }, config)
+    assert values.from_camera == "C:/cam"
+    assert values.targets == [("バックアップ amazon", "D:/amz"), ("バックアップ nas", "")]
+    assert values.trash_sources is False
+    assert values.frame_source == "C:/note"
+    assert values.frame_dir_name == "processed_photos_standard"
