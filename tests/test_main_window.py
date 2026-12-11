@@ -160,3 +160,60 @@ def test_app_icon_files_exist(qtbot):
     for name in ("app_icon.svg", "app_icon.png", "app_icon.ico"):
         assert (ICON_DIR / name).is_file()
     assert not app_icon().isNull()
+
+
+def _finish_step(qtbot, window, key, result, notices=(), ok=True):
+    """ステップを実行せずに、処理から届く notice と result を流して、終わったときの画面を作る。"""
+    from photoworkflow_gui.core.steps import step_by_key
+
+    step = step_by_key(key)
+    window._on_step_started(step)
+    for level, text in notices:
+        window.sink.notice(level, text)
+    if result is not None:
+        window.sink.result(result)
+    window._on_step_finished(step, ok)
+    return window.cards[key]
+
+
+def test_result_fills_card_and_log(qtbot, tmp_path):
+    from photoworkflow_gui.core.events import CopyResult, FrameResult, Level
+
+    window = MainWindow(config_path=_write_config(tmp_path))
+    qtbot.addWidget(window)
+
+    card = _finish_step(qtbot, window, "frame", FrameResult(created=3, skipped=2),
+                        notices=[(Level.WARNING, "ロゴが見つかりません")])
+    assert card.state == "done"
+    assert card.kv["created"].text() == "3" and card.kv["skipped"].text() == "2"
+    log = window.log_panel.text()
+    assert "[6] [警告] ロゴが見つかりません" in log
+    assert "完了（新しく作成 3）" in log
+
+    card = _finish_step(qtbot, window, "copy", CopyResult(jpeg_copied=1, jpeg_total=1, unknown_date=2))
+    assert card.state == "attention"
+    assert card.kv["unknown"].text() == "2"
+    assert isinstance(window.results["copy"], CopyResult)
+
+
+def test_failed_step_and_error_notice(qtbot, tmp_path):
+    from photoworkflow_gui.core.events import Level
+
+    window = MainWindow(config_path=_write_config(tmp_path))
+    qtbot.addWidget(window)
+    card = _finish_step(qtbot, window, "gps_tag", None, notices=[(Level.ERROR, "書き込めませんでした")], ok=False)
+    assert card.state == "failed"
+    assert "[2] [エラー] 書き込めませんでした" in window.log_panel.text()
+
+
+def test_last_gpx_import_result_is_shown_in_summary(qtbot, tmp_path):
+    from photoworkflow_gui.core.events import GpxImportResult
+
+    src = tmp_path / "from_camera"
+    src.mkdir()
+    (src / "t.gpx").write_text("<gpx/>", encoding="utf-8")
+    window = MainWindow(config_path=_write_config(tmp_path))
+    qtbot.addWidget(window)
+    card = _finish_step(qtbot, window, "gpx_import", GpxImportResult(new=1))
+    window.wait_for_scan()
+    assert card.kv["files"].text() == "1 件（新規 1）"

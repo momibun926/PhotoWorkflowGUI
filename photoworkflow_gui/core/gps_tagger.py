@@ -14,6 +14,7 @@ from typing import Any, Callable, Dict, List, Optional, Tuple
 
 from . import console
 from .constants import JPEG_EXTENSIONS, RAW_EXTENSIONS
+from .events import GpsTagResult
 from .exiftool_client import PATTERN_PROGRESS, ExifToolClient, ExifToolError
 from .logging_config import ON_SCREEN
 
@@ -427,9 +428,9 @@ def apply_gps_tags(from_camera_dir: Path, gpx_files: List[Path], config: Optiona
         if progress is not None:
             progress.finish()
         _print_summary(len(gpx_files), geosync, result, started)
-        console.report(updated=result.updated, skipped_existing=result.skipped_existing,
-                       not_tagged=len(result.not_tagged), error_files=result.error_files,
-                       reasons=dict(Counter(result.not_tagged.values())))
+        console.result(GpsTagResult(updated=result.updated, skipped_existing=result.skipped_existing,
+                                    not_tagged=len(result.not_tagged), error_files=result.error_files,
+                                    reasons=dict(Counter(result.not_tagged.values()))))
 
         if (result.error_files or result.has_error_line) and result.updated == 0:
             # エラーが出て1枚も書き込めていない場合は、後続ステップの前提が崩れるため失敗扱い

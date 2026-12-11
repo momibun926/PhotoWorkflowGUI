@@ -21,7 +21,7 @@ try:
 except ImportError:
     send2trash = None
 
-from . import console, constants
+from . import console, constants, events
 from .exif_utils import ExifReader
 from .logging_config import ON_SCREEN
 
@@ -315,10 +315,10 @@ def copy_and_organize_photos(
                      "もう一度「写真整理・コピー」を実行すると移せます）")
         console.file_names(sorted(p.name for p in trash_failed))
     console.step_end(TITLE, started)
-    console.report(jpeg_copied=len(jpeg_result.copied), jpeg_total=len(jpeg_files),
-                   raw_copied=len(raw_result.copied), raw_total=len(nef_files),
-                   unknown_date=len(raw_result.unknown_date), failed=len(failed_files),
-                   trashed=trashed, trash_failed=len(trash_failed), trash_sources=trash_sources)
+    console.result(events.CopyResult(jpeg_copied=len(jpeg_result.copied), jpeg_total=len(jpeg_files),
+                              raw_copied=len(raw_result.copied), raw_total=len(nef_files),
+                              unknown_date=len(raw_result.unknown_date), failed=len(failed_files),
+                              trashed=trashed, trash_failed=len(trash_failed), trash_sources=trash_sources))
 
     logger.info("%s完了: JPEG=%d, RAW=%d, コピー失敗=%d, Trash=%d/%d",
                 TITLE, len(jpeg_files), len(nef_files), len(failed_files), trashed, len(copied))
