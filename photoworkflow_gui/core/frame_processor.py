@@ -30,7 +30,7 @@ from .events import FrameResult
 from .exif_utils import ExifReader, PhotoMetadata
 from .exiftool_client import path_key
 from .font_catalog import FONT_DIR_NAME, FontCatalog, load_font
-from .frame_layout import FrameLayout, FrameLayouter, PlacedIcon, PlacedLogo, PlacedText
+from .frame_layout import FrameLayout, FrameLayouter, Part, PlacedIcon, PlacedLogo, PlacedRotated, PlacedText
 from .frame_spec import FrameSpec, FrameSpecError, LogoItem, load_frame_spec
 from .logging_config import ON_SCREEN, setup_logging
 from .reverse_geocoder import ReverseGeocoder
@@ -284,17 +284,15 @@ class ImageProcessor:
         result = self.layout(img.size, meta)
         if result.reference != max(img.size):
             logger.debug("基準の長さ: %d px（長辺 %d px、%s）", result.reference, max(img.size), name)
-        canvas = Image.new("RGB", result.canvas_size, self.spec.color(self.spec.background))
+        background = self.spec.color(self.spec.background)
+        canvas = Image.new("RGB", result.canvas_size, background)
+        # 回したブロックは周りの余白ごと貼るので、写真とほかの部品より先に貼る（余白で写真や文字を隠さないように）
+        for part in result.rotated():
+            canvas.paste(_draw_rotated(part, background), (part.x - ROTATE_PAD, part.y - ROTATE_PAD))
         canvas.paste(img, result.image_box[:2])
-        draw = ImageDraw.Draw(canvas)
         for part in result.parts:
-            if isinstance(part, PlacedLogo):
-                canvas.paste(part.image, (part.x, part.y), part.image)
-            elif isinstance(part, PlacedIcon):
-                pin = _location_pin(part.height, part.color)
-                canvas.paste(pin, (part.x, part.y), pin)
-            elif isinstance(part, PlacedText):
-                draw.text((part.x, part.y), part.text, fill=part.color, font=part.font)
+            if not isinstance(part, PlacedRotated):
+                _draw_part(canvas, part)
         return canvas, result.warnings
 
     def render(self, path: Path, meta: PhotoMetadata) -> Path:
@@ -479,6 +477,32 @@ class ImageProcessor:
                 done += 1
                 success_count += self._process_one(p, meta, done, total, events)
         return success_count
+
+
+#: 回したブロックを描く画像の周りに足す余白（px）。行の高さからはみ出す文字（アクセント記号など）が欠けないように
+ROTATE_PAD = 8
+
+
+def _draw_part(canvas: Image.Image, part: Part, dx: int = 0, dy: int = 0) -> None:
+    """位置付きの部品を1つ描く（(dx, dy) だけずらす）。"""
+    x, y = part.x + dx, part.y + dy
+    if isinstance(part, PlacedLogo):
+        canvas.paste(part.image, (x, y), part.image)
+    elif isinstance(part, PlacedIcon):
+        pin = _location_pin(part.height, part.color)
+        canvas.paste(pin, (x, y), pin)
+    elif isinstance(part, PlacedText):
+        ImageDraw.Draw(canvas).text((x, y), part.text, fill=part.color, font=part.font)
+
+
+def _draw_rotated(block: PlacedRotated, background: str) -> Image.Image:
+    """回したブロックを、背景色の画像に横書きで描いてから回す（周りに ROTATE_PAD の余白を付けたまま返す）。"""
+    w, h = block.size
+    image = Image.new("RGB", (w + 2 * ROTATE_PAD, h + 2 * ROTATE_PAD), background)
+    for part in block.parts:
+        _draw_part(image, part, ROTATE_PAD, ROTATE_PAD)
+    turn = Image.Transpose.ROTATE_90 if block.angle == 90 else Image.Transpose.ROTATE_270
+    return image.transpose(turn)
 
 
 def _location_pin(height: int, color: str) -> Image.Image:

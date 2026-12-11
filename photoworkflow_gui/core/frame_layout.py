@@ -66,7 +66,26 @@ class PlacedIcon:
     kind: str = "location"
 
 
-Part = Union[PlacedText, PlacedLogo, PlacedIcon]
+@dataclass(frozen=True)
+class PlacedRotated:
+    """回したブロック。parts を大きさ size の横書きの画像に描き、angle（90 は左、270 は右）へ回して (x, y) に貼る。
+
+    parts の座標は、回す前の画像の左上が原点。
+    """
+
+    x: int
+    y: int
+    angle: int
+    size: Tuple[int, int]
+    parts: Tuple[Union[PlacedText, PlacedLogo, PlacedIcon], ...]
+
+    @property
+    def outer_size(self) -> Tuple[int, int]:
+        """回した後の大きさ。"""
+        return self.size[1], self.size[0]
+
+
+Part = Union[PlacedText, PlacedLogo, PlacedIcon, PlacedRotated]
 
 
 @dataclass
@@ -81,7 +100,11 @@ class FrameLayout:
     warnings: List[str] = field(default_factory=list)   # 余白からはみ出したブロックなど
 
     def texts(self) -> List[PlacedText]:
+        """回していない文字。"""
         return [p for p in self.parts if isinstance(p, PlacedText)]
+
+    def rotated(self) -> List[PlacedRotated]:
+        return [p for p in self.parts if isinstance(p, PlacedRotated)]
 
 
 @dataclass
@@ -211,7 +234,10 @@ class FrameLayouter:
             offset = to_px(block.offset, ref)
             block_top = min(r.top for r in rows)
             block_bottom = max(r.bottom for r in rows)
-            if side in SIDE_AREAS:
+            if side in SIDE_AREAS and block.rotate:
+                size = block_bottom - block_top          # 回すと、行の積み重ねの高さが余白の幅の向きになる
+                align = block.align
+            elif side in SIDE_AREAS:
                 size = max(r.width for r in rows) + self._beside_width(block, block_bottom - block_top, ref, values)
                 align = block.align
             else:
@@ -307,6 +333,22 @@ class FrameLayouter:
         offset = to_px(block.offset, ref)
         inset = to_px(block.inset, ref)
 
+        if block.rotate:
+            # 横書きで組んでから回す。行は anchor の側（90 なら回す前の右端、270 なら左端が上に来る）にそろえる
+            flip = {"start": "end", "end": "start", "center": "center"}
+            local_align = flip[block.anchor] if block.rotate == 90 else block.anchor
+            text_w = max(r.width for r in rows)
+            beside_w = self._beside_width(block, block_h, ref, values)
+            text_l = 0 if local_align == "start" else beside_w
+            inner = self._arrange(block, rows, -block_top,
+                                  lambda w: self._along(local_align, w, text_l, text_l + text_w, 0),
+                                  local_align, ref, values)
+            size = (text_w + beside_w, block_h)
+            outer_w, outer_h = size[1], size[0]
+            y = self._along(block.anchor, outer_h, image_box[1], image_box[3], inset)
+            x = self._across(block.align, outer_w, area[0], area[2], offset)
+            return [PlacedRotated(x, y, block.rotate, size, tuple(inner))]
+
         if block.area in SIDE_AREAS:
             # 縦は辺に沿った位置（写真の上端・下端が基準）、横は余白の中の位置
             base_y = self._along(block.anchor, block_h, image_box[1], image_box[3], inset) - block_top
@@ -325,6 +367,14 @@ class FrameLayouter:
             def x_of(width: int) -> int:
                 return self._along(block.anchor, width, image_box[0], image_box[2], inset)
 
+        return self._arrange(block, rows, base_y, x_of, h_align, ref, values)
+
+    def _arrange(self, block: Block, rows: List[_Row], base_y: int, x_of: Callable[[int], int], h_align: str,
+                 ref: float, values: Mapping[str, str]) -> List[Part]:
+        """行を並べ（幅 w の行の左端は x_of(w)）、横のアイコンを足す。base_y は1行目の原点の y。
+        h_align は行のそろえ方（アイコンを左右のどちらに置くかに使う）。"""
+        text_w = max(r.width for r in rows)
+        text_l = x_of(text_w)
         parts: List[Part] = []
         for r in rows:
             x = x_of(r.width)
@@ -335,9 +385,9 @@ class FrameLayouter:
 
         beside = block.beside
         if beside is not None and beside.when.format_map(values).strip():
-            block_w = max(r.width for r in rows)
-            text_l = x_of(block_w)
-            box = (text_l, base_y + block_top, text_l + block_w, base_y + block_bottom)
+            block_top = min(r.top for r in rows)
+            block_bottom = max(r.bottom for r in rows)
+            box = (text_l, base_y + block_top, text_l + text_w, base_y + block_bottom)
             icon_h = int((box[3] - box[1]) * beside.scale)
             if icon_h > 2:
                 gap = to_px(beside.gap, ref)
@@ -374,4 +424,7 @@ def _box(part: Part) -> Tuple[int, int, int, int]:
         return part.x + left, part.y + top, part.x + right, part.y + bottom
     if isinstance(part, PlacedLogo):
         return part.x, part.y, part.x + part.image.width, part.y + part.image.height
+    if isinstance(part, PlacedRotated):
+        w, h = part.outer_size
+        return part.x, part.y, part.x + w, part.y + h
     return part.x, part.y, part.x + int(part.height * 4 * 0.72) // 4, part.y + part.height

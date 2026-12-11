@@ -65,7 +65,7 @@ CASES += [
     Case("top_bottom_no_gps", "top_bottom.yaml", LANDSCAPE, NIKON),      # 地名とアイコンを出さない
 ]
 # 左右の余白に置くフレーム（J3 で追加）
-for _frame in ("right_bottom", "left_right", "top_bottom_left"):
+for _frame in ("right_bottom", "left_right", "top_bottom_left", "vertical_sides"):
     CASES += [
         Case(f"{_frame}_landscape", f"{_frame}.yaml", LANDSCAPE, {**NIKON, "location": "Chiba, Choshi"}),
         Case(f"{_frame}_portrait", f"{_frame}.yaml", PORTRAIT, {**NIKON, "location": "Chiba, Choshi"}),

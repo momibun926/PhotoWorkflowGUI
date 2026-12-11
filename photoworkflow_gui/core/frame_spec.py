@@ -27,7 +27,8 @@
   - left / right は写真の左と右の余白。写真の上端から下端まで（角は含まない）
   - anchor は辺に沿った位置で、写真の端が基準。top / bottom では start が左、left / right では start が上
   - 余白の幅の向きの位置は、top / bottom では valign（縦）、left / right では align（横）で決める
-  - 文字はどのエリアでも横書き
+  - 文字はどのエリアでも横書き。ただし left / right のブロックは rotate: 90 / 270 で回して縦に置ける
+    （90 は左へ回して下から上へ読む、270 は右へ回して上から下へ読む）
 
 余白の auto:
   - margins の top / bottom / left / right に auto と書くと、その余白はそこに置いた部品がちょうど入る幅になる
@@ -65,6 +66,7 @@ BASES = ("long_side", "display")
 FILLS = ("center", "top", "bottom")
 SHOW_EQUIVALENT = ("crop", "always", "never")
 ICONS = ("location",)
+ROTATES = (0, 90, 270)
 
 
 class FrameSpecError(ValueError):
@@ -191,6 +193,8 @@ class Block:
              ink: 実際の文字の上端〜下端
         offset: 余白の幅の向きのずれ（center なら下 / 右へ、start なら上端 / 左端から、end なら下端 / 右端から）
         spacing: 行の上端から次の行の上端までの距離（部品ごとの spacing が優先）
+        rotate: left / right のブロックだけ。90（左へ回す。下から上へ読む）/ 270（右へ回す。上から下へ読む）。
+                横書きで組んでから回し、回した後の大きさで anchor と align に置く。行は anchor の側にそろう
     """
 
     area: str
@@ -203,6 +207,7 @@ class Block:
     offset: Length = 0
     spacing: Optional[Length] = None
     beside: Optional[Beside] = None
+    rotate: int = 0
 
 
 @dataclass(frozen=True)
@@ -426,13 +431,18 @@ def parse_frame_spec(data: Any, source: str = "フレームの設定", path: Opt
 
 def _block(r: _Reader, value: Any, where: str, fonts: Mapping[str, FontRef], colors: Mapping[str, str]) -> Block:
     b = r.mapping(value, where, ("area", "anchor", "inset", "valign", "align", "fit", "offset", "spacing", "beside",
-                                 "items"),
+                                 "rotate", "items"),
                   ("area", "anchor", "items"))
     area = r.choice(b["area"], f"{where} の area", AREAS)
     if area in SIDE_AREAS and "valign" in b:
         raise r.fail(f"{where} の valign", f"{area} の余白では、余白の中の横の位置を align で書きます")
     if area not in SIDE_AREAS and "align" in b:
         raise r.fail(f"{where} の align", f"{area} の余白では、余白の中の縦の位置を valign で書きます")
+    rotate = b.get("rotate", 0)
+    if isinstance(rotate, bool) or rotate not in ROTATES:
+        raise r.fail(f"{where} の rotate", f"0 / 90 / 270 のどれかです（今の値: {rotate!r}）")
+    if rotate and area not in SIDE_AREAS:
+        raise r.fail(f"{where} の rotate", "回せるのは left / right の余白のブロックだけです")
     if not isinstance(b["items"], list) or not b["items"]:
         raise r.fail(f"{where} の items", "1つ以上のリストで書いてください")
     spacing = r.optional_length(b.get("spacing"), f"{where} の spacing")
@@ -465,6 +475,7 @@ def _block(r: _Reader, value: Any, where: str, fonts: Mapping[str, FontRef], col
         offset=r.length(b.get("offset", 0), f"{where} の offset"),
         spacing=spacing,
         beside=beside,
+        rotate=int(rotate),
     )
 
 
