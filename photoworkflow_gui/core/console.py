@@ -30,7 +30,7 @@ import shutil
 import sys
 import time
 import unicodedata
-from typing import Iterable, Optional
+from typing import Callable, Iterable, Optional
 
 from .events import Level, StepEvents, StepResult
 
@@ -60,8 +60,23 @@ def set_sink(sink: Optional[StepEvents]) -> None:
     _color_enabled = None
 
 
+#: ステップの結果を受け取る関数（CLI が使う）。出力先（sink）とは別に、ターミナルに表示しているときも届く
+_result_listener: Optional[Callable[[StepResult], None]] = None
+
+
+def set_result_listener(listener: Optional[Callable[[StepResult], None]]) -> None:
+    """ステップの結果を受け取る関数を設定する。None で外す。"""
+    global _result_listener
+    _result_listener = listener
+
+
 def result(value: StepResult) -> None:
-    """ステップの結果を出力先（GUI のまとめ欄）へ渡す。ターミナルでは何もしない（まとめは item で表示済み）。"""
+    """ステップの結果を出力先（GUI のまとめ欄）と、結果を受け取る関数（CLI）へ渡す。
+
+    ターミナルには何も表示しない（まとめは item で表示済み）。
+    """
+    if _result_listener is not None:
+        _result_listener(value)
     if _sink is not None and hasattr(_sink, "result"):
         _sink.result(value)
 

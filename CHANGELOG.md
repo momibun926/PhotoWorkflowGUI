@@ -2,6 +2,7 @@
 
 ## 未リリース
 
+- コマンドラインから画面を開かずにステップを実行できるようにした（`python -m photoworkflow_gui run <ステップ|all>`、`steps`）。保存した設定（`--preset`）と欄の上書き（`--set`）、結果の JSON（`--json`）、終了コードに対応
 - 位置情報書き込みで、GPX のフォルダ名に日本語があると Windows で GPX を開けなかった不具合を直した
 - exiftool が 13.18 より古いとき、位置情報書き込みで警告を出すようにした（古い版は写真のタイムゾーンを使わず PC のタイムゾーンで撮影時刻を読むため、PC と違う時間帯で撮った写真の位置がずれる）
 - GitHub Actions（Windows + exiftool）で、main への push と PR のたびに pytest を回すようにした
