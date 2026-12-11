@@ -97,7 +97,7 @@ def _frame_output_dir_name(config: Optional[Any]) -> Optional[str]:
         flame_config = config.get("external_tools.flame_config")
         if not flame_config:
             return None
-        dir_name = YamlConfigManager(config.resolve_path(flame_config)).get("output.dir_name")
+        dir_name = YamlConfigManager(config.resolve_frame(flame_config)).get("output.dir_name")
         return str(dir_name) if dir_name else None
     except Exception as e:
         # YAML が読めなくても EXIF の書き出し自体は続ける

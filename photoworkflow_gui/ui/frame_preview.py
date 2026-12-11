@@ -190,10 +190,10 @@ class FramePreviewDialog(QDialog):
     def yaml_path(self) -> Path:
         value = self.frame_value()
         if self.config is not None:
-            return Path(self.config.resolve_path(value))
-        from photoworkflow_gui.core.config_manager import APP_DIR
+            return Path(self.config.resolve_frame(value))
+        from photoworkflow_gui.core.frame_catalog import FrameCatalog
 
-        return APP_DIR / str(value)
+        return FrameCatalog().resolve(value)
 
     def photo(self) -> Optional[Path]:
         value = self.photo_combo.currentData()

@@ -138,8 +138,8 @@ def context_from_config(config: ConfigManager) -> WorkflowContext:
         flame_config = config.get("external_tools.flame_config")
         if not flame_config:
             raise KeyError("external_tools.flame_config")
-        # 相対パスはカレントディレクトリではなく config.json / アプリのフォルダ基準で解決する
-        flame_yaml = config.resolve_path(flame_config)
+        # 相対パスはカレントディレクトリではなく config.json のフォルダ / アプリの frames/ 基準で解決する
+        flame_yaml = config.resolve_frame(flame_config)
         copy_target_dirs = [Path(t["path"]) for t in config.get_copy_targets()]
     except KeyError as e:
         raise ConfigError(f"設定キーが不足しています: {e}") from e

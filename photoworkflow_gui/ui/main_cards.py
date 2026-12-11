@@ -15,7 +15,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from photoworkflow_gui.core.config_manager import APP_DIR
+from photoworkflow_gui.core.frame_catalog import FrameCatalog
 from photoworkflow_gui.core.steps import StepInfo
 from photoworkflow_gui.core.workflow import EXIF_TSV_NAME
 from photoworkflow_gui.ui.fields import CheckField, ChoiceField, FolderField, TextField
@@ -130,12 +130,8 @@ class CardsMixin:
 
     @staticmethod
     def _frame_options():
-        """フレームの選択肢（アプリのフォルダにあるレイアウト YAML）。"""
-        options = []
-        for path in sorted(APP_DIR.glob("*.yaml")):
-            name = path.stem.replace("_example", "").replace("_", " ").title()
-            options.append((f"{name}（{path.name}）", path.name))
-        return options
+        """フレームの選択肢（アプリの frames/ にあるレイアウト YAML）。"""
+        return FrameCatalog().options()
 
     # ---- 5 のボタン ----
     def _exif_dir(self) -> Path:

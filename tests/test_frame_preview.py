@@ -9,7 +9,7 @@ from photoworkflow_gui.ui.main_window import MainWindow
 
 
 def test_render_sample_adds_frame():
-    img, note = render_preview(APP_DIR / "standard.yaml", None)
+    img, note = render_preview(APP_DIR / "frames" / "standard.yaml", None)
     assert "見本" in note
     assert img.height > 1000  # 見本 1500x1000 に余白が付く
 
