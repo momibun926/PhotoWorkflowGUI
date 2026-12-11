@@ -158,4 +158,5 @@ def test_bundled_frames_are_listed():
     from photoworkflow_gui.core.frame_catalog import FrameCatalog
 
     values = [value for _, value in FrameCatalog().options()]
-    assert values == ["black.yaml", "custom_example.yaml", "standard.yaml", "top_bottom.yaml"]
+    assert values == ["black.yaml", "custom_example.yaml", "left_right.yaml", "right_bottom.yaml", "standard.yaml",
+                      "top_bottom.yaml", "top_bottom_left.yaml"]

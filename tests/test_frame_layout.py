@@ -11,7 +11,8 @@ META = PhotoMetadata(camera="Z 6III", lens="NIKKOR Z 24-70mm f/4 S", focal_lengt
                      shutter="1/250", exposure_bias="+0.3", exposure_mode="A", picture_control="Standard",
                      white_balance="Auto", color_temperature="", style="Standard", make="NIKON CORPORATION",
                      date_taken="2026:12:24 10:15:30", location="Chiba, Choshi")
-FRAMES = ["standard.yaml", "black.yaml", "top_bottom.yaml", "custom_example.yaml"]
+FRAMES = ["standard.yaml", "black.yaml", "top_bottom.yaml", "custom_example.yaml", "right_bottom.yaml",
+          "left_right.yaml", "top_bottom_left.yaml"]
 
 
 def _box(part):
@@ -85,3 +86,82 @@ def test_skip_if_empty_closes_the_gap(tmp_path):
     with_loc = [x for x in p.layout((1500, 1000), META).texts() if x.text == "2026.12.24"][0]
     without = [x for x in p.layout((1500, 1000), replace(META, location="")).texts() if x.text == "2026.12.24"][0]
     assert without.y != with_loc.y   # 地名の行を詰めたので、撮影日の行が中央へ動く
+
+
+def _ink(part):
+    left, top, right, bottom = part.font.getbbox(part.text)
+    return part.x + left, part.y + top, part.x + right, part.y + bottom
+
+
+def _write(tmp_path, frame, edit):
+    import yaml
+
+    data = yaml.safe_load((FIXTURES / frame).read_text(encoding="utf-8"))
+    edit(data)
+    path = tmp_path / "t.yaml"
+    path.write_text(yaml.safe_dump(data, allow_unicode=True), encoding="utf-8")
+    return path
+
+
+@pytest.mark.parametrize("size", [(1500, 1000), (1000, 1500)])
+def test_side_areas_stay_beside_the_photo(size):
+    """left / right のブロックは、写真の横の余白の中（写真の上端〜下端）に収まる。"""
+    for frame in ("right_bottom.yaml", "left_right.yaml", "top_bottom_left.yaml"):
+        processor = ImageProcessor(FIXTURES / frame)
+        layout = processor.layout(size, META)
+        left, top, right, bottom = layout.image_box
+        side = {b.area for b in processor.spec.blocks}
+        for part in layout.texts():
+            box = _ink(part)
+            if box[2] <= left:
+                assert "left" in side
+            elif box[0] >= right:
+                assert "right" in side
+            else:
+                continue
+            assert top <= box[1] and box[3] <= bottom, (frame, part.text, box, layout.image_box)
+
+
+def test_side_anchor_start_and_end_follow_the_photo_edges(tmp_path):
+    """right の anchor: start は写真の上端に、end は写真の下端に、文字の上端・下端をそろえる（fit: ink）。"""
+    def edit(d):
+        for block in d["blocks"]:
+            if block["area"] == "right":
+                block["fit"] = "ink"
+    layout = ImageProcessor(_write(tmp_path, "right_bottom.yaml", edit)).layout((1500, 1000), META)
+    right = [p for p in layout.texts() if p.x >= layout.image_box[2]]
+    first = min(right, key=lambda p: p.y)
+    last = max(right, key=lambda p: p.y)
+    assert _ink(first)[1] == layout.image_box[1]
+    assert _ink(last)[3] == layout.image_box[3]
+
+
+def test_side_align_moves_rows_across_the_margin(tmp_path):
+    """align は余白の中の横の位置。start は余白の左端から offset、end は右端から offset、center は中央。"""
+    def with_align(align):
+        def edit(d):
+            for block in d["blocks"]:
+                if block["area"] == "right":
+                    block["align"] = align
+                    block["offset"] = 0.02
+        layout = ImageProcessor(_write(tmp_path, "left_right.yaml", edit)).layout((1500, 1000), META)
+        return layout, [p for p in layout.texts() if p.x >= layout.image_box[2]]
+
+    layout, rows = with_align("start")
+    offset = int(layout.reference * 0.02)
+    assert {p.x for p in rows} == {layout.image_box[2] + offset}
+    layout, rows = with_align("end")
+    assert {p.x + int(p.font.getlength(p.text)) for p in rows} == {layout.canvas_size[0] - offset}
+    layout, rows = with_align("center")
+    margin_center = (layout.image_box[2] + layout.canvas_size[0]) / 2 + offset
+    for p in rows:
+        assert abs(p.x + p.font.getlength(p.text) / 2 - margin_center) <= 1
+
+
+def test_side_area_beside_icon_goes_right_of_start_aligned_rows(tmp_path):
+    def edit(d):
+        d["blocks"][0]["beside"] = {"icon": "location", "when": "{location}"}
+    layout = ImageProcessor(_write(tmp_path, "right_bottom.yaml", edit)).layout((1500, 1000), META)
+    icon = [p for p in layout.parts if isinstance(p, PlacedIcon)][0]
+    rows = [p for p in layout.texts() if p.x >= layout.image_box[2] and p.y < layout.image_box[1] + 100]
+    assert icon.x > max(p.x + p.font.getlength(p.text) for p in rows)

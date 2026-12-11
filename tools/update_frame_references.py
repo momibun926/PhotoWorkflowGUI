@@ -2,6 +2,7 @@
 
     python tools/update_frame_references.py           # すべて作り直す
     python tools/update_frame_references.py --check   # 作り直さずに、見本と違うものだけ表示する
+    python tools/update_frame_references.py --missing # 見本がまだ無いものだけ作る（フレームを足したとき）
 
 見本はフレームの処理を作り替える前の見た目を写したもの。作り直すのは、見た目を意図して変えたときだけにする。
 作り直したら、画像を開いて見た目を確かめてからコミットすること。
@@ -23,13 +24,16 @@ from frame_references import CASES, EXPECTED_DIR, compare, expected_path, render
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--check", action="store_true", help="作り直さずに、見本と違うものだけ表示する")
+    parser.add_argument("--missing", action="store_true", help="見本がまだ無いものだけ作る（フレームを足したとき）")
     args = parser.parse_args()
 
     EXPECTED_DIR.mkdir(parents=True, exist_ok=True)
     failed = 0
     for case in CASES:
-        image = render_case(case)
         path = expected_path(case)
+        if args.missing and path.is_file():
+            continue
+        image = render_case(case)
         if args.check:
             if not path.is_file():
                 print(f"見本なし  {case.name}")

@@ -11,7 +11,7 @@
     colors: {main: "#242203"}
     margins: {top: 0.065, bottom: 0.13, left: 0.04, right: 0.04}
     blocks:
-      - area: top                          # top / bottom
+      - area: top                          # top / bottom / left / right
         anchor: start                      # 辺に沿った位置: start / center / end
         items:
           - {text: "{camera}", font: text, size: 0.024, color: main}
@@ -21,6 +21,13 @@
   - 1つのことは1通りにしか書けない。知らないキーはエラーにする（打ち間違いが黙って無視されないように）
   - 位置で変わる既定値（「1行目は太字」など）は作らない
   - 長さは「数値（基準の長さに対する比率）」か "80px" の2通りだけ
+
+エリア:
+  - top / bottom は写真の上と下の余白。キャンバスの幅いっぱいで、角もこちらに含む
+  - left / right は写真の左と右の余白。写真の上端から下端まで（角は含まない）
+  - anchor は辺に沿った位置で、写真の端が基準。top / bottom では start が左、left / right では start が上
+  - 余白の幅の向きの位置は、top / bottom では valign（縦）、left / right では align（横）で決める
+  - 文字はどのエリアでも横書き
 
 古い書き方（version が無いもの）は読まない。開いたときは、見本の場所を添えたエラーにする。
 """
@@ -38,9 +45,11 @@ VERSION = 2
 #: 長さ。数値は基準の長さ（写真の長辺、または scale.basis: display の値）に対する比率、"80px" はピクセル数
 Length = Union[float, int, str]
 
-AREAS = ("top", "bottom")
+AREAS = ("top", "bottom", "left", "right")
+SIDE_AREAS = ("left", "right")
 ANCHORS = ("start", "center", "end")
 VALIGNS = ("center", "start", "end")
+ALIGNS = ("center", "start", "end")
 FITS = ("line", "ink")
 BASES = ("long_side", "display")
 FILLS = ("center", "top", "bottom")
@@ -155,13 +164,16 @@ class Block:
     """エリアに置く、部品（文字・ロゴ）のまとまり。
 
     Attributes:
-        area: top / bottom（写真の上下の余白）
-        anchor: 辺に沿った位置。start（左）/ center / end（右）。写真の端が基準
+        area: top / bottom（写真の上下の余白）/ left / right（写真の左右の余白）
+        anchor: 辺に沿った位置。写真の端が基準。top / bottom では start（左）/ center / end（右）、
+                left / right では start（上）/ center / end（下）
         inset: 基準の端からの距離
-        valign: 余白の中の縦の位置。center / start（余白の上端から offset）/ end（下端から offset）
-        fit: 縦の中央をどの大きさで決めるか。line: フォントの行の高さ（左右のブロックの行がそろう）/
+        valign: top / bottom の余白の中の縦の位置。center / start（余白の上端から offset）/ end（下端から offset）
+        align: left / right の余白の中の横の位置。center / start（余白の左端から offset）/ end（右端から offset）。
+               行もこの向きにそろえる
+        fit: ブロックの縦の大きさをどう測るか。line: フォントの行の高さ（左右のブロックの行がそろう）/
              ink: 実際の文字の上端〜下端
-        offset: 縦のずれ（center なら下へ、start なら上端から、end なら下端から）
+        offset: 余白の幅の向きのずれ（center なら下 / 右へ、start なら上端 / 左端から、end なら下端 / 右端から）
         spacing: 行の上端から次の行の上端までの距離（部品ごとの spacing が優先）
     """
 
@@ -170,6 +182,7 @@ class Block:
     items: Tuple[Item, ...]
     inset: Length = 0
     valign: str = "center"
+    align: str = "center"
     fit: str = "line"
     offset: Length = 0
     spacing: Optional[Length] = None
@@ -393,8 +406,14 @@ def parse_frame_spec(data: Any, source: str = "フレームの設定", path: Opt
 
 
 def _block(r: _Reader, value: Any, where: str, fonts: Mapping[str, FontRef], colors: Mapping[str, str]) -> Block:
-    b = r.mapping(value, where, ("area", "anchor", "inset", "valign", "fit", "offset", "spacing", "beside", "items"),
+    b = r.mapping(value, where, ("area", "anchor", "inset", "valign", "align", "fit", "offset", "spacing", "beside",
+                                 "items"),
                   ("area", "anchor", "items"))
+    area = r.choice(b["area"], f"{where} の area", AREAS)
+    if area in SIDE_AREAS and "valign" in b:
+        raise r.fail(f"{where} の valign", f"{area} の余白では、余白の中の横の位置を align で書きます")
+    if area not in SIDE_AREAS and "align" in b:
+        raise r.fail(f"{where} の align", f"{area} の余白では、余白の中の縦の位置を valign で書きます")
     if not isinstance(b["items"], list) or not b["items"]:
         raise r.fail(f"{where} の items", "1つ以上のリストで書いてください")
     spacing = r.optional_length(b.get("spacing"), f"{where} の spacing")
@@ -417,11 +436,12 @@ def _block(r: _Reader, value: Any, where: str, fonts: Mapping[str, FontRef], col
                         r.length(be.get("gap", 0.008), f"{where} の beside.gap"),
                         None if color is None else str(color))
     return Block(
-        area=r.choice(b["area"], f"{where} の area", AREAS),
+        area=area,
         anchor=r.choice(b["anchor"], f"{where} の anchor", ANCHORS),
         items=tuple(items),
         inset=r.length(b.get("inset", 0), f"{where} の inset"),
         valign=r.choice(b.get("valign", "center"), f"{where} の valign", VALIGNS),
+        align=r.choice(b.get("align", "center"), f"{where} の align", ALIGNS),
         fit=r.choice(b.get("fit", "line"), f"{where} の fit", FITS),
         offset=r.length(b.get("offset", 0), f"{where} の offset"),
         spacing=spacing,

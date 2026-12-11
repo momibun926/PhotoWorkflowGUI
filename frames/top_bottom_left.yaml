@@ -1,0 +1,83 @@
+# フレーム「Top Bottom Left」: 上にカメラ名・レンズ名、左に撮影データ、下に撮影設定と地名・撮影日を載せる見本。
+# 書き方は photoworkflow_gui/core/frame_spec.py の説明を参照。
+#
+#   ┌──────────────────────────────────────────┐
+#   │          カメラ名                 レンズ名 │ ← 上の余白
+#   │          ┌──────────────────────────────┐ │
+#   │ 焦点距離 │                              │ │
+#   │ F値      │             写真             │ │ ← 左の余白（中央）
+#   │ SS       │                              │ │
+#   │ ISO      │                              │ │
+#   │          └──────────────────────────────┘ │
+#   │          MODE  WB  Style          📍 地名 │ ← 下の余白
+#   │                                    撮影日 │
+#   └──────────────────────────────────────────┘
+#
+# 地名は写真の位置情報（GPS）から調べたおおよその場所。位置情報が無い写真では、地名とアイコンを出さない。
+version: 2
+name: Top Bottom Left
+
+scale: {basis: display, display_box: "18:28"}
+
+background: "#FFFFFF"
+
+fonts:
+  regular: {family: Sofia Sans, weight: 300}
+  bold: {family: Sofia Sans, weight: 400}
+
+colors:
+  main: "#242203"
+  sub: "#5A5850"
+
+date: {format: "%Y.%m.%d"}
+
+location:
+  enabled: true
+  format: "{prefecture}, {city}"
+  language: en
+  cache_file: location_cache.json
+
+margins: {top: 0.06, bottom: 0.1, left: 0.13, right: 0.03}
+
+blocks:
+  # 左上: カメラ名
+  - area: top
+    anchor: start
+    items:
+      - {text: "{camera}", font: bold, size: 0.022, color: main}
+
+  # 右上: レンズ名
+  - area: top
+    anchor: end
+    items:
+      - {text: "{lens}", font: regular, size: 0.022, color: main}
+
+  # 左の中央: 撮影データを1つずつ縦に並べる（余白の左端から少し離す）
+  - area: left
+    anchor: center
+    align: start
+    offset: 0.02
+    spacing: 0.03
+    items:
+      - {text: "{focal_length_text}", font: regular, size: 0.017, color: sub}
+      - {text: "f{f_number}", font: regular, size: 0.017, color: sub}
+      - {text: "{shutter}", font: regular, size: 0.017, color: sub}
+      - {text: "ISO {iso}", font: regular, size: 0.017, color: sub}
+      - {text: "{exposure_bias}EV", font: regular, size: 0.017, color: sub}
+
+  # 左下: 撮影設定
+  - area: bottom
+    anchor: start
+    items:
+      - {text: "MODE: {exposure_mode}   WB: {white_balance}   Style: {style}", font: regular, size: 0.017, color: sub}
+
+  # 右下: 地名（上）と撮影日（下）。地名があれば、左に位置のアイコンを置く
+  - area: bottom
+    anchor: end
+    spacing: 0.03
+    beside: {icon: location, when: "{location}", scale: 0.95, gap: 0.012, color: sub}
+    items:
+      - {text: "{location}", font: regular, size: 0.017, color: sub}
+      - {text: "{date}", font: regular, size: 0.017, color: sub}
+
+output: {dir: processed_photos_top_bottom_left, prefix: Frame_, quality: 100}

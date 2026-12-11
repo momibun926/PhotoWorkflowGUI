@@ -1,0 +1,60 @@
+# フレーム「Left Right」: 写真の左右の余白に、左へカメラ名・レンズ名と撮影日、右へ撮影データを載せる見本。
+# 書き方は photoworkflow_gui/core/frame_spec.py の説明を参照。
+#
+#   ┌─────────────────────────────────────┐
+#   │          ┌──────────────┐          │
+#   │ カメラ名 │              │          │
+#   │ レンズ名 │              │ 焦点距離 │
+#   │          │     写真     │   F値    │ ← 右の余白（中央）
+#   │          │              │   SS     │
+#   │          │              │   ISO    │
+#   │  撮影日  │              │          │
+#   │          └──────────────┘          │
+#   └─────────────────────────────────────┘
+version: 2
+name: Left Right
+
+background: "#F4F1EA"
+
+fonts:
+  bold: {family: Rubik, weight: 400}
+  regular: {family: Rubik, weight: 300}
+
+colors:
+  main: "#2B2B2B"
+  sub: "#6E6A60"
+
+date: {format: "%Y.%m.%d"}
+
+margins: {top: 0.03, bottom: 0.03, left: 0.16, right: 0.16}
+
+blocks:
+  # 左上: カメラ名とレンズ名（余白の中央にそろえる）
+  - area: left
+    anchor: start
+    align: center
+    spacing: 0.03
+    items:
+      - {text: "{camera}", font: bold, size: 0.02, color: main}
+      - {text: "{lens}", font: regular, size: 0.011, color: sub}
+
+  # 左下: 撮影日
+  - area: left
+    anchor: end
+    align: center
+    items:
+      - {text: "{date}", font: regular, size: 0.013, color: sub}
+
+  # 右の中央: 撮影データを1つずつ縦に並べる
+  - area: right
+    anchor: center
+    align: center
+    spacing: 0.026
+    items:
+      - {text: "{focal_length_text}", font: regular, size: 0.015, color: main}
+      - {text: "f{f_number}", font: regular, size: 0.015, color: main}
+      - {text: "{shutter}", font: regular, size: 0.015, color: main}
+      - {text: "ISO {iso}", font: regular, size: 0.015, color: main}
+      - {text: "{exposure_bias}EV", font: regular, size: 0.015, color: main}
+
+output: {dir: processed_photos_left_right, prefix: Frame_, quality: 100}

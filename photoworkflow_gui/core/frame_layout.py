@@ -7,8 +7,10 @@ frame_processor.ImageProcessor.compose()。
   1. 基準の長さ（scale）: 比率で書いた長さの基準。long_side は写真の長辺、display は表示先で横写真と
      同じ大きさに見えるよう決める
   2. 余白（margins）: 上下左右の長さに、比率をそろえる分（margins.aspect）を足す
-  3. エリア: top は写真の上の余白、bottom は下の余白。幅は写真の左右の端が基準
-  4. 並べる: ブロックごとに部品を縦に積み、エリアの中で anchor（start / center / end）に置く
+  3. エリア: top / bottom は写真の上と下の余白（キャンバスの幅いっぱい）、left / right は写真の左と右の
+     余白（写真の上端から下端まで）
+  4. 並べる: ブロックごとに部品を縦に積み、エリアの中で置く。辺に沿った向きは anchor（写真の端が基準）、
+     余白の幅の向きは top / bottom なら valign、left / right なら align で決める。文字は常に横書き
 """
 
 from __future__ import annotations
@@ -19,7 +21,7 @@ from typing import Callable, Dict, List, Mapping, Optional, Tuple, Union
 from PIL import Image, ImageDraw, ImageFont
 
 from . import constants
-from .frame_spec import Block, FrameSpec, LogoItem, TextItem, parse_aspect, to_px
+from .frame_spec import SIDE_AREAS, Block, FrameSpec, LogoItem, TextItem, parse_aspect, to_px
 
 #: scale.basis: display で、収束しないときに打ち切る繰り返し回数
 SCALE_MAX_ITER = 30
@@ -163,7 +165,13 @@ class FrameLayouter:
         canvas = (w + m["left"] + m["right"], h + m["top"] + m["bottom"])
         image_box = (m["left"], m["top"], m["left"] + w, m["top"] + h)
         result = FrameLayout(canvas, image_box, m, ref)
-        areas = {"top": (0, image_box[1]), "bottom": (image_box[3], canvas[1])}
+        # エリアの (left, top, right, bottom)。角は top / bottom に含める
+        areas = {
+            "top": (0, 0, canvas[0], image_box[1]),
+            "bottom": (0, image_box[3], canvas[0], canvas[1]),
+            "left": (0, image_box[1], image_box[0], image_box[3]),
+            "right": (image_box[2], image_box[1], canvas[0], image_box[3]),
+        }
         for block in self.spec.blocks:
             result.parts += self._place_block(block, areas[block.area], image_box, ref, values, make)
         # ロゴ・アイコンを先に、文字を後に描く（文字が前面に来るように）
@@ -211,27 +219,38 @@ class FrameLayouter:
                 rows.append(_Row(y_rel, y_rel, y_rel + logo_h, logo_w, logo=image))
         return rows
 
-    def _place_block(self, block: Block, area: Tuple[int, int], image_box: Tuple[int, int, int, int], ref: int,
-                     values: Mapping[str, str], make: str) -> List[Part]:
+    def _place_block(self, block: Block, area: Tuple[int, int, int, int], image_box: Tuple[int, int, int, int],
+                     ref: int, values: Mapping[str, str], make: str) -> List[Part]:
         rows = self._rows(block, ref, values, make)
         if not rows:
             return []
         block_top = min(r.top for r in rows)
         block_bottom = max(r.bottom for r in rows)
+        block_h = block_bottom - block_top
         offset = to_px(block.offset, ref)
-        area_h = area[1] - area[0]
-        if block.valign == "center":
-            base_y = area[0] + (area_h - (block_bottom - block_top)) // 2 - block_top + offset
-        elif block.valign == "start":
-            base_y = area[0] + offset
-        else:
-            base_y = area[1] - offset - block_bottom
-
-        ref_l, ref_r = image_box[0], image_box[2]
         inset = to_px(block.inset, ref)
+
+        if block.area in SIDE_AREAS:
+            # 縦は辺に沿った位置（写真の上端・下端が基準）、横は余白の中の位置
+            base_y = self._along(block.anchor, block_h, image_box[1], image_box[3], inset) - block_top
+            h_align = block.align
+
+            def x_of(width: int) -> int:
+                return self._across(block.align, width, area[0], area[2], offset)
+        else:
+            # 縦は余白の中の位置、横は辺に沿った位置（写真の左端・右端が基準）
+            base_y = self._across(block.valign, block_h, area[1], area[3], offset) - block_top
+            if block.valign == "start":
+                # start は1行目の行の上端（文字の上端ではない）を余白の上端から offset に置く
+                base_y = area[1] + offset
+            h_align = block.anchor
+
+            def x_of(width: int) -> int:
+                return self._along(block.anchor, width, image_box[0], image_box[2], inset)
+
         parts: List[Part] = []
         for r in rows:
-            x = self._x(block.anchor, r.width, ref_l, ref_r, inset)
+            x = x_of(r.width)
             if r.logo is not None:
                 parts.append(PlacedLogo(x, base_y + r.y_rel, r.logo))
             elif r.text:
@@ -240,21 +259,32 @@ class FrameLayouter:
         beside = block.beside
         if beside is not None and beside.when.format_map(values).strip():
             block_w = max(r.width for r in rows)
-            text_l = self._x(block.anchor, block_w, ref_l, ref_r, inset)
+            text_l = x_of(block_w)
             box = (text_l, base_y + block_top, text_l + block_w, base_y + block_bottom)
             icon_h = int((box[3] - box[1]) * beside.scale)
             if icon_h > 2:
                 gap = to_px(beside.gap, ref)
                 icon_w = int(icon_h * 4 * 0.72) // 4   # _location_pin と同じ幅
-                x = box[2] + gap if block.anchor == "start" else box[0] - gap - icon_w
+                # 行を左にそろえたブロックは右に、それ以外は左に置く
+                x = box[2] + gap if h_align == "start" else box[0] - gap - icon_w
                 color = self.spec.color(beside.color) if beside.color else rows[0].color or "#000000"
                 parts.append(PlacedIcon(int(x), (box[1] + box[3] - icon_h) // 2, icon_h, color, beside.icon))
         return parts
 
     @staticmethod
-    def _x(anchor: str, width: int, ref_l: int, ref_r: int, inset: int) -> int:
+    def _along(anchor: str, size: int, start: int, end: int, inset: int) -> int:
+        """辺に沿った位置。写真の端 start〜end の中で、anchor に置いたときの先頭の座標。"""
         if anchor == "end":
-            return ref_r - inset - width
+            return end - inset - size
         if anchor == "center":
-            return ref_l + (ref_r - ref_l - width) // 2
-        return ref_l + inset
+            return start + (end - start - size) // 2
+        return start + inset
+
+    @staticmethod
+    def _across(align: str, size: int, start: int, end: int, offset: int) -> int:
+        """余白の幅の向きの位置。余白 start〜end の中で、align に置いたときの先頭の座標。"""
+        if align == "start":
+            return start + offset
+        if align == "end":
+            return end - offset - size
+        return start + (end - start - size) // 2 + offset
