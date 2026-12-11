@@ -70,7 +70,8 @@ def test_overwrite_current_preset(qtbot, tmp_path):
     field.set_value(str(tmp_path / "other"))
     assert window.save_preset()
     saved = PresetStore(tmp_path / "presets").find("A")
-    assert str(tmp_path / "other") in json.dumps(saved.values, ensure_ascii=False)
+    # JSON の文字列にすると Windows のパスの \ が \\ になるので、値そのものを比べる
+    assert str(tmp_path / "other") in [v for card in saved.values.values() for v in card.values()]
     assert not field.is_changed()
 
 

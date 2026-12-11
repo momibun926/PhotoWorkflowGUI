@@ -57,8 +57,14 @@ def write_jpeg(path: Path, size=(600, 400), color=(30, 90, 160), mode="RGB", icc
     options = {"icc_profile": icc_profile} if icc_profile else {}
     img.save(path, "JPEG", **options)
     if exif:
-        args = [EXIFTOOL, "-q", "-overwrite_original"] + [f"-{k}={v}" for k, v in exif.items()] + [str(path)]
-        subprocess.run(args, check=True)
+        # 引数はファイル（-@）で渡す。Windows の exiftool はコマンドラインの日本語のファイル名を読めないため
+        args = ["-q", "-overwrite_original"] + [f"-{k}={v}" for k, v in exif.items()] + [str(path)]
+        argfile = path.with_name(path.name + ".args")
+        argfile.write_text("\n".join(args) + "\n", encoding="utf-8")
+        try:
+            subprocess.run([EXIFTOOL, "-charset", "filename=utf8", "-@", str(argfile)], check=True)
+        finally:
+            argfile.unlink()
     return path
 
 
