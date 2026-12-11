@@ -106,6 +106,25 @@ python main.py
 $env:PHOTOWORKFLOW_THEME = "dark"; python main.py
 ```
 
+## コマンドラインで実行する
+
+`run` か `steps` で始めると、画面を開かずにステップを実行できます（タスクスケジューラなどから使うとき）。画面と同じ `config.json` と保存した設定を使い、`config.json` は書き換えません。
+
+```powershell
+# ステップと、--set で変えられる欄の一覧
+python -m photoworkflow_gui steps
+# 6 フレーム付与を、保存した設定「ブログ用」の値で実行し、元フォルダだけ変える
+python -m photoworkflow_gui run frame --preset ブログ用 --set directories.to_note=D:\note
+# 有効なステップを順に実行し、結果を JSON で受け取る
+python -m photoworkflow_gui run all --config D:\pw\config.json --json
+```
+
+- 欄の値は、画面と同じく `config.json` の値に保存した設定を重ねたものです。`--preset` を省くと「起動時に使う」設定、`--no-preset` で `config.json` の値だけを使います。`--set キー=値` は何度でも書けます（`true` / `false` はオン・オフ）。
+- `run all` は、`config.json` の `steps` で無効なステップと、画面で操作する 3 手動GPS情報付与を飛ばします。2 位置情報書き込みが失敗したら、そこで止めます。実行前の確認はしません。
+- `--json` を付けると、結果（ステップごとの状態と件数）を JSON で標準出力へ出します。途中の表示は標準エラー出力へ出ます。
+- 終了コードは 0 = 成功、1 = 要確認あり、2 = 失敗、3 = 設定エラー（設定が読めない・知らないステップやキー・ない保存した設定）です。
+- `python main.py run frame` のように `main.py` からも使えます。
+
 ## テスト
 
 ```powershell
@@ -124,7 +143,7 @@ PhotoWorkflowGUI/
 │  ├─ __init__.py           バージョン
 │  ├─ __main__.py           python -m photoworkflow_gui 用
 │  ├─ app.py                QApplication を作ってウィンドウを出す
-│  ├─ application/          アプリの状態と判断（AppSession: 設定・保存した設定・実行できるか・結果）。Qt を使わない
+│  ├─ application/          アプリの状態と判断（AppSession）、ステップの宣言（steps.py）、コマンドライン（cli.py）。Qt を使わない
 │  ├─ core/                 処理本体（画面に依存しない部分。CUI 版の modules/ を移したもの）
 │  │  ├─ steps.py           6ステップの一覧（画面に出す説明も）
 │  │  ├─ workflow.py        設定の読み込み・ステップの実行（画面からはここを呼ぶ）
