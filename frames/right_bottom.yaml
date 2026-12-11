@@ -1,0 +1,60 @@
+# フレーム「Right Bottom」: 写真の右と下の余白を広く取り、右へカメラ名・レンズ名と撮影データ、下へ撮影日を載せる見本。
+# 書き方は photoworkflow_gui/core/frame_spec.py の説明を参照。
+#
+#   ┌───────────────────────────────┐
+#   │ ┌──────────────────┐            │
+#   │ │                  │ カメラ名   │ ← 右の余白（上にそろえる）
+#   │ │                  │ レンズ名   │
+#   │ │       写真       │            │
+#   │ │                  │ 焦点距離   │ ← 右の余白（下にそろえる）
+#   │ │                  │ F値  SS    │
+#   │ │                  │ ISO  露出  │
+#   │ └──────────────────┘            │
+#   │ 撮影日                          │ ← 下の余白
+#   └───────────────────────────────┘
+version: 2
+name: Right Bottom
+
+background: "#FFFFFF"
+
+fonts:
+  bold: {family: Sofia Sans, weight: 400}
+  regular: {family: Sofia Sans, weight: 300}
+
+colors:
+  main: "#1A1A1A"
+  sub: "#666666"
+
+date: {format: "%Y.%m.%d"}
+
+margins: {top: 0.03, bottom: 0.08, left: 0.03, right: 0.22}
+
+blocks:
+  # 右上: カメラ名とレンズ名（写真の上端にそろえる）
+  - area: right
+    anchor: start
+    align: start
+    offset: 0.025          # 写真の右端からの距離
+    spacing: 0.032
+    items:
+      - {text: "{camera}", font: bold, size: 0.022, color: main}
+      - {text: "{lens}", font: regular, size: 0.014, color: sub}
+
+  # 右下: 撮影データ3行（写真の下端にそろえる）
+  - area: right
+    anchor: end
+    align: start
+    offset: 0.025
+    spacing: 0.024
+    items:
+      - {text: "{focal_length_text}", font: regular, size: 0.016, color: sub}
+      - {text: "f{f_number}   {shutter}", font: regular, size: 0.016, color: sub}
+      - {text: "ISO {iso}   {exposure_bias}EV", font: regular, size: 0.016, color: sub}
+
+  # 左下: 撮影日
+  - area: bottom
+    anchor: start
+    items:
+      - {text: "{date}", font: regular, size: 0.016, color: sub}
+
+output: {dir: processed_photos_right_bottom, prefix: Frame_, quality: 100}

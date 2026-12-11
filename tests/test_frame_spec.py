@@ -46,8 +46,12 @@ def test_legacy_format_is_rejected(tmp_path):
 
 @pytest.mark.parametrize("edit, message", [
     (lambda d: d.update(colour="red"), "知らないキー"),
-    (lambda d: d["blocks"][0].update(align="left"), "知らないキー"),
+    (lambda d: d["blocks"][0].update(aling="start"), "知らないキー"),
     (lambda d: d["blocks"][0].update(anchor="left"), "anchor"),
+    (lambda d: d["blocks"][0].update(area="middle"), "area"),
+    (lambda d: d["blocks"][0].update(align="start"), "valign で書きます"),
+    (lambda d: d["blocks"][0].update(area="left", valign="start"), "align で書きます"),
+    (lambda d: d["blocks"][0].update(area="right", align="left"), "align"),
     (lambda d: d["blocks"][0]["items"][0].update(font="bold"), "fonts にないフォント"),
     (lambda d: d["blocks"][0]["items"][0].update(color="red"), "colors にない色"),
     (lambda d: d["blocks"][0]["items"][0].update(size="12pt"), "長さ"),
@@ -61,6 +65,12 @@ def test_legacy_format_is_rejected(tmp_path):
 def test_errors(edit, message):
     with pytest.raises(FrameSpecError, match=message):
         _parse(edit)
+
+
+def test_side_area_block():
+    spec = _parse(lambda d: d["blocks"][0].update(area="right", align="end", anchor="end"))
+    block = spec.blocks[0]
+    assert (block.area, block.anchor, block.align, block.valign) == ("right", "end", "end", "center")
 
 
 def test_px_and_ratio_lengths():
