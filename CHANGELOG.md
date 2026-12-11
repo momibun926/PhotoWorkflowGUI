@@ -2,6 +2,7 @@
 
 ## 未リリース
 
+- GitHub Actions（Windows + exiftool）で、main への push と PR のたびに pytest を回すようにした
 - フレームの YAML を `frames/` フォルダへ移動。選択肢は `frames/` の YAML だけになり、フレーム以外の YAML が混ざらなくなった。`config.json` や保存した設定はファイル名だけ（`standard.yaml`）のままで動く
 - フレーム「Black Top Bottom」を「Top Bottom」（`top_bottom.yaml`）に改名。`black_top_bottom.yaml` と書いた設定もそのまま動く
 - テストは `tests/fixtures/` に固定したフレームを使い、`frames/` の配色などを変えてもテストが落ちないようにした
