@@ -28,11 +28,10 @@ from PySide6.QtWidgets import (
 
 from photoworkflow_gui import __version__
 from photoworkflow_gui.application.session import AppSession
+from photoworkflow_gui.application.steps import count, definition
 from photoworkflow_gui.core.config_manager import ConfigManager
 from photoworkflow_gui.core.folder_flow import FlowValues, build_flow_values
-from photoworkflow_gui.core.events import (
-    CopyResult, ExifExportResult, FrameResult, GpsTagResult, GpxImportResult, Level, ManualGpsResult, StepResult,
-)
+from photoworkflow_gui.core.events import ExifExportResult, GpxImportResult, Level, ManualGpsResult, StepResult
 from photoworkflow_gui.core.steps import STEPS, StepInfo, step_by_key
 from photoworkflow_gui.core.workflow import EXIF_TSV_NAME, GpsSummary, gps_summary, gpx_summary
 from photoworkflow_gui.ui.background import BackgroundTask
@@ -52,15 +51,6 @@ from photoworkflow_gui.ui.runner import SignalSink, StepRunner
 from photoworkflow_gui.ui.step_card import StepCard
 
 logger = logging.getLogger(__name__)
-
-
-
-def _n(value: Any) -> str:
-    """件数を 2,567 の形にする。"""
-    try:
-        return f"{int(value):,}"
-    except (TypeError, ValueError):
-        return "–"
 
 
 class MainWindow(QMainWindow):
@@ -455,13 +445,13 @@ class MainWindow(QMainWindow):
     @Slot(object)
     def _apply_gps_summary(self, s: GpsSummary) -> None:
         card2 = self.cards["gps_tag"]
-        card2.set_kv("targets", _n(s.total))
-        card2.set_kv("with", _n(s.with_gps))
-        self.missing_link.setText(f"{_n(s.without_gps)} → 手動で付ける" if s.without_gps else _n(s.without_gps))
+        card2.set_kv("targets", count(s.total))
+        card2.set_kv("with", count(s.with_gps))
+        self.missing_link.setText(f"{count(s.without_gps)} → 手動で付ける" if s.without_gps else count(s.without_gps))
         self.missing_link.setEnabled(bool(s.without_gps))
-        self.target_all.setText(f"すべて（{_n(s.total)}）")
-        self.target_missing.setText(f"位置情報なし（{_n(s.without_gps)}）")
-        self.cards["manual_gps"].set_kv("remaining", _n(s.without_gps))
+        self.target_all.setText(f"すべて（{count(s.total)}）")
+        self.target_missing.setText(f"位置情報なし（{count(s.without_gps)}）")
+        self.cards["manual_gps"].set_kv("remaining", count(s.without_gps))
 
     def wait_for_scan(self, msecs: int = 30000) -> None:
         """位置情報の数え直しが終わるまで待つ（テスト用）。"""
@@ -504,7 +494,7 @@ class MainWindow(QMainWindow):
     def _on_gps_written(self, success: int, total: int) -> None:
         written = self.session.record_manual_gps(ManualGpsResult(written=success, failed=total - success))
         card = self.cards["manual_gps"]
-        card.set_kv("tagged", _n(written))
+        card.set_kv("tagged", count(written))
         card.set_state("done" if success == total else "attention", datetime.now().strftime("%H:%M"))
         level = INFO if success == total else WARNING
         self.log_panel.add(f"[3] 手動GPS情報付与　{total} 枚中 {success} 枚に位置情報を書き込みました", level)
@@ -557,33 +547,16 @@ class MainWindow(QMainWindow):
         self._update_controls()
 
     def _apply_result(self, card: StepCard, r: Optional[StepResult], ok: bool):
-        """ステップの結果をまとめ欄に入れ、(状態, ログの補足, ログの種類) を返す。"""
+        """ステップの結果をまとめ欄に入れ、(状態, ログの補足, ログの種類) を返す。出し方はステップの宣言にある。"""
         if not ok:
             return "failed", "", ERROR
-        detail = ""
-        if isinstance(r, GpxImportResult):
-            detail = f"（新規 {r.new} 件）"
-        elif isinstance(r, GpsTagResult):
-            detail = f"（{_n(r.with_gps)} / {_n(r.with_gps + r.not_tagged)}）"
-            if r.not_tagged:
-                reasons = "、".join(f"{k} {v}" for k, v in r.reasons.items())
-                self.log_panel.add(f"[警告] {_n(r.not_tagged)} 枚に位置情報を付けられませんでした"
-                                   + (f"（{reasons}）" if reasons else ""), WARNING)
-        elif isinstance(r, CopyResult):
-            card.set_kv("jpeg", f"{_n(r.jpeg_copied)} / {_n(r.jpeg_total)}")
-            card.set_kv("raw", f"{_n(r.raw_copied)} / {_n(r.raw_total)}")
-            card.set_kv("unknown", _n(r.unknown_date))
-            card.set_kv("trashed", _n(r.trashed) if r.trash_sources else "残しました")
-            detail = f"（JPEG {_n(r.jpeg_copied)}・RAW {_n(r.raw_copied)}）"
-        elif isinstance(r, ExifExportResult):
-            card.set_kv("written", _n(r.written))
-            detail = f"（{_n(r.written)} 枚）"
-        elif isinstance(r, FrameResult):
-            card.set_kv("created", _n(r.created))
-            card.set_kv("skipped", _n(r.skipped))
-            detail = f"（新しく作成 {_n(r.created)}）"
+        outcome = definition(card.step.key).describe(r)
+        for warning in outcome.warnings:
+            self.log_panel.add(f"[警告] {warning}", WARNING)
+        for name, value in outcome.values.items():
+            card.set_kv(name, value)
         attention = r is not None and r.attention
-        return ("attention" if attention else "done"), detail, (WARNING if attention else INFO)
+        return ("attention" if attention else "done"), outcome.detail, (WARNING if attention else INFO)
 
     # ------------------------------------------------------------------
     # ボタンの有効・無効
