@@ -105,18 +105,9 @@ PROCESSING_PATTERNS: List[Tuple[str, str]] = [
 CAMERA_CLOCK_OFFSET: str = ""
 
 # ===== フレーム付与。YAML に書かれていない場合の既定値 =====
-LOGO_FILENAME: str = "nikon_logo.png"
-#: logo.dir を指定したときに、メーカー名から自動で探すロゴの拡張子
+#: ロゴを dir の中からメーカー名で自動で探すときの拡張子
 LOGO_EXTENSIONS: tuple = (".png", ".webp", ".jpg", ".jpeg")
-#: logo.makers の1件で上書きできる項目（ロゴごとに大きさや位置を変えるため）
-LOGO_MAKER_OVERRIDE_KEYS: tuple = ("height", "height_font_ratio", "offset_x", "offset_y", "gap", "opacity",
-                                   "position", "vertical", "left", "top")
-LOGO_SIZE_RATIO: float = 2.3            # ロゴの高さ = 1行目の文字サイズ × この倍率
-DEFAULT_TOP_PADDING_RATIO: float = 0.20  # 文字エリアの上端から1行目までの距離（文字エリアの高さに対する比率）
-DEFAULT_LINE_SPACING_PX: int = 40        # 行の上端から次の行の上端までの距離
-DEFAULT_LOGO_LEFT_OFFSET: int = 70       # ロゴの横位置の補正（px）
-DEFAULT_LOGO_TOP_OFFSET: int = 70        # ロゴの縦位置の補正（px）
-# scaling.basis: display のときの表示枠（幅:高さ）。note は縦長の画像を記事幅 × 1.25 の高さまでに縮小して表示する
+# scale.basis: display のときの表示枠（幅:高さ）。note は縦長の画像を記事幅 × 1.25 の高さまでに縮小して表示する
 DEFAULT_DISPLAY_BOX: str = "4:5"
 JPEG_QUALITY: int = 95
 JPEG_SUBSAMPLING: int = 0  # 4:4:4。文字の縁に色にじみが出ないよう色情報を間引かない

@@ -6,7 +6,7 @@ import pytest
 
 from conftest import ROOT
 from photoworkflow_gui.core import constants
-from photoworkflow_gui.core.config_manager import APP_DIR, ConfigManager, YamlConfigManager
+from photoworkflow_gui.core.config_manager import APP_DIR, ConfigManager
 
 
 def test_example_config_is_valid(tmp_path, monkeypatch):
@@ -114,31 +114,6 @@ def test_copy_targets_legacy(make_config, tmp_path):
         "base": "b", "from_camera": "f", "to_note": "n", "to_amazon_jpeg": str(tmp_path / "amz"),
     })
     assert config.get_copy_targets() == [{"name": "to_amazon_jpeg", "path": str(tmp_path / "amz")}]
-
-
-@pytest.mark.parametrize("name", ["standard.yaml", "black.yaml", "top_bottom.yaml", "custom_example.yaml"])
-def test_bundled_yaml_files_are_valid(name):
-    assert YamlConfigManager(ROOT / "frames" / name).get("output.dir_name")
-
-
-@pytest.mark.parametrize("patch, message", [
-    ({"layout": {"align": "middle"}}, "layout.align"),
-    ({"canvas": {"margins": {"top": 0}, "aspect_ratio": "4:x"}}, "aspect_ratio"),
-    ({"output": {"prefix": "F_"}}, "dir_name"),
-])
-def test_yaml_validation_errors(tmp_path, patch, message):
-    import yaml
-
-    data = yaml.safe_load((ROOT / "tests" / "fixtures" / "standard.yaml").read_text(encoding="utf-8"))
-    for key, value in patch.items():
-        if key == "output":
-            data[key] = value
-        else:
-            data.setdefault(key, {}).update(value)
-    path = tmp_path / "bad.yaml"
-    path.write_text(yaml.safe_dump(data, allow_unicode=True), encoding="utf-8")
-    with pytest.raises(ValueError, match=message):
-        YamlConfigManager(path)
 
 
 @pytest.mark.parametrize("value", ["auto", "always", "never", "Never"])

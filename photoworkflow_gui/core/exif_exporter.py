@@ -22,7 +22,8 @@ if __package__ in (None, ""):
 
 from . import console, constants
 from .events import ExifExportResult
-from .config_manager import ConfigManager, YamlConfigManager
+from .config_manager import ConfigManager
+from .frame_spec import load_frame_spec
 from .exiftool_client import ExifToolClient, ExifToolError
 from .logging_config import ON_SCREEN, setup_logging
 
@@ -88,7 +89,7 @@ def _target_extensions(config: Optional[Any]) -> List[str]:
 
 
 def _frame_output_dir_name(config: Optional[Any]) -> Optional[str]:
-    """フレーム付与処理がフレーム付き画像を書き出すフォルダ名（YAML の output.dir_name）。取得できなければ None。
+    """フレーム付与処理がフレーム付き画像を書き出すフォルダ名（YAML の output.dir）。取得できなければ None。
 
     to_note を再帰的に読むと、フレーム付き画像まで TSV に混ざるため、このフォルダを除外するのに使う。
     """
@@ -98,8 +99,7 @@ def _frame_output_dir_name(config: Optional[Any]) -> Optional[str]:
         flame_config = config.get("external_tools.flame_config")
         if not flame_config:
             return None
-        dir_name = YamlConfigManager(config.resolve_frame(flame_config)).get("output.dir_name")
-        return str(dir_name) if dir_name else None
+        return load_frame_spec(config.resolve_frame(flame_config)).output.dir or None
     except Exception as e:
         # YAML が読めなくても EXIF の書き出し自体は続ける
         logger.warning("フレーム出力フォルダ名を取得できないため、除外せずに抽出します: %s", e)

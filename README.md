@@ -89,7 +89,7 @@ python main.py
 
 - **3 手動GPS情報付与**: 「地図で開く」で地図のウィンドウを開きます。対象（すべて／位置情報なし）を選べます。地図はインターネット（OpenStreetMap）から読み込みます。
 - **4 写真整理・コピー**: 「コピー後の元ファイル」で「そのまま残す」を選ぶと、コピーできた元のファイルをゴミ箱へ移しません（GUI 版で足した選択肢。config.json に `"copy": {"trash_sources": false}` と書くと既定にできます）。
-- **6 フレーム付与**: 「プレビュー」で、元フォルダの写真（なければ見本の画像）に選んだフレームを付けた見た目を見られます。「このフレームを使う」でカードの「フレーム」に入ります。フレームの選択肢は `frames/` フォルダにある YAML です。自分用のフレームは `frames/` に置くと選択肢に出ます。
+- **6 フレーム付与**: 「プレビュー」で、元フォルダの写真（なければ見本の画像）に選んだフレームを付けた見た目を見られます。「このフレームを使う」でカードの「フレーム」に入ります。フレームの選択肢は `frames/` フォルダにある YAML です。自分用のフレームは `frames/` に置くと選択肢に出ます（書き方は下の「フレームの書き方」）。
   - **Top Bottom（`top_bottom.yaml`）**: フレームの上にカメラ名（左）とレンズ名（右）、下に撮影データ2行（左）と、位置のアイコン・撮影地・撮影日（右）を載せます。撮影地は写真の位置情報（GPS）からインターネット（OpenStreetMap の Nominatim）で調べたおおよその地名（例: `Chiba, Choshi`）です。位置情報が無い写真やインターネットにつながらないときは、撮影地とアイコンを出さずに作ります。調べた地名は `location_cache.json` に覚えておき、同じ場所は2回目から調べません。地名の書き方・言語（`ja` で `千葉県, 銚子市`）・撮影日の書き方は YAML の `location` / `date` で、フレームと文字の色は `colors` で変えられます。
 
     ![Top Bottom の見本](docs/images/frame_top_bottom.png)
@@ -105,6 +105,35 @@ python main.py
 ```powershell
 $env:PHOTOWORKFLOW_THEME = "dark"; python main.py
 ```
+
+## フレームの書き方
+
+フレームは `frames/` の YAML（`version: 2`）で、「余白」と「どの余白のどこに何を置くか（`blocks`）」だけを書きます。同梱の4つ（`standard.yaml`・`black.yaml`・`top_bottom.yaml`・`custom_example.yaml`）が見本です。細かい説明は `photoworkflow_gui/core/frame_spec.py` の先頭にあります。
+
+```yaml
+version: 2
+name: My Frame                     # 画面の選択肢に出す名前
+scale: {basis: display, display_box: "18:28"}
+background: "#FFFFFF"
+fonts:                             # 名前 → ファミリー名と太さ（fonts/ フォルダのフォントから探す）
+  text: {family: Sofia Sans, weight: 300}
+colors: {main: "#242203"}
+margins: {top: 0.065, bottom: 0.13, left: 0.04, right: 0.04}
+blocks:
+  - area: bottom                   # top / bottom
+    anchor: start                  # 辺に沿った位置: start（左）/ center / end（右）
+    inset: 0.006                   # 写真の端からの距離
+    spacing: 0.034                 # 行の上端から次の行の上端までの距離
+    items:
+      - {text: "{camera}  {lens}", font: text, size: 0.02, color: main}
+      - logo: {dir: logos, makers: {nikon: nikon.png}, height: 0.05}
+output: {dir: processed_photos_my_frame, prefix: Frame_, quality: 100}
+```
+
+- 長さは、数値なら基準の長さ（`scale`）に対する比率、`"80px"` ならピクセル数です。
+- 知らないキーや、選べない値を書くとエラーになり、どこが違うかを知らせます（打ち間違いが黙って無視されません）。
+- フォントは `fonts/` に置くだけで使えます。ファイル名ではなく、フォントの中のファミリー名と太さ（100〜900）で指定します。ファミリーが見つからないときは既定のフォントで作り、ログに知らせます。
+- `fit: ink` にすると、行の高さではなく実際の文字の上端〜下端で縦の中央を決めます。`valign: start` と `offset` で、余白の上端からの位置を決めることもできます。
 
 ## コマンドラインで実行する
 
@@ -151,6 +180,10 @@ PhotoWorkflowGUI/
 │  │  ├─ console.py         処理の表示。set_sink() で GUI のログ欄へ流す
 │  │  ├─ events.py          処理から画面へ渡す、型の付いたお知らせ・進み具合・結果（StepEvents・StepResult）
 │  │  ├─ frame_catalog.py   frames/ のフレームの一覧と、設定値からのパスの解決
+│  │  ├─ frame_spec.py      フレームの YAML の型と読み込み（書き方のチェック）
+│  │  ├─ frame_layout.py    フレームの配置（余白・エリア・ブロック）。描かずに部品の位置を返す
+│  │  ├─ frame_processor.py フレームを描いて保存する・一括処理
+│  │  ├─ font_catalog.py    fonts/ のフォントの一覧（ファミリー名 + 太さで探す）
 │  │  ├─ frame_preview.py   フレームのプレビューの画像を作る（保存はしない）
 │  │  ├─ folder_flow.py     フォルダの流れの図に出すフォルダを、欄の値から組み立てる
 │  │  ├─ manual_gps.py      手動GPS情報付与の読み取りと書き込み
@@ -191,7 +224,7 @@ PhotoWorkflowGUI/
 - 手動GPS付与の地図は、メイン画面の 3「地図で開く」から開きます。
 - 4 写真整理・コピーで、コピー後の元ファイルを残す選択肢を足しました。
 - 設定の保存・切り替え、フォルダの流れ、フレームのプレビューは GUI 版だけの機能です。
-- フレームの YAML に、上下の余白の左右に文字のまとまりを置く `layout.blocks` と、撮影日 `{date}`・撮影地 `{location}` を足しました（`top_bottom.yaml`）。
+- フレームの YAML は新しい書き方（`version: 2`）だけを読みます。CUI 版の YAML（`layout.lines`・`ratios` など）は読めないので、`frames/` の見本を元に書き直してください。撮影日 `{date}`・撮影地 `{location}` も使えます。
 
 ## ライセンス
 

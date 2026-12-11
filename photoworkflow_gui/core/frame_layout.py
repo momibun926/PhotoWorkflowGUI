@@ -1,0 +1,260 @@
+"""フレームの配置: 余白を決め、エリアを作り、ブロックの部品（文字・ロゴ・アイコン）の位置を決める。
+
+描かずに「位置付きの部品の一覧」（FrameLayout）を返すので、配置だけをテストできる。描くのは
+frame_processor.ImageProcessor.compose()。
+
+段階:
+  1. 基準の長さ（scale）: 比率で書いた長さの基準。long_side は写真の長辺、display は表示先で横写真と
+     同じ大きさに見えるよう決める
+  2. 余白（margins）: 上下左右の長さに、比率をそろえる分（margins.aspect）を足す
+  3. エリア: top は写真の上の余白、bottom は下の余白。幅は写真の左右の端が基準
+  4. 並べる: ブロックごとに部品を縦に積み、エリアの中で anchor（start / center / end）に置く
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+from typing import Callable, Dict, List, Mapping, Optional, Tuple, Union
+
+from PIL import Image, ImageDraw, ImageFont
+
+from . import constants
+from .frame_spec import Block, FrameSpec, LogoItem, TextItem, parse_aspect, to_px
+
+#: scale.basis: display で、収束しないときに打ち切る繰り返し回数
+SCALE_MAX_ITER = 30
+
+Font = Union[ImageFont.FreeTypeFont, ImageFont.ImageFont]
+
+
+@dataclass(frozen=True)
+class PlacedText:
+    x: int
+    y: int
+    text: str
+    font: Font
+    color: str
+
+
+@dataclass(frozen=True)
+class PlacedLogo:
+    x: int
+    y: int
+    image: Image.Image     # 大きさをそろえた RGBA の画像
+
+
+@dataclass(frozen=True)
+class PlacedIcon:
+    x: int
+    y: int
+    height: int
+    color: str
+    kind: str = "location"
+
+
+Part = Union[PlacedText, PlacedLogo, PlacedIcon]
+
+
+@dataclass
+class FrameLayout:
+    """配置の結果。"""
+
+    canvas_size: Tuple[int, int]
+    image_box: Tuple[int, int, int, int]     # 写真の (left, top, right, bottom)
+    margins: Dict[str, int]
+    reference: int                           # 比率で書いた長さの基準（px）
+    parts: List[Part] = field(default_factory=list)
+
+    def texts(self) -> List[PlacedText]:
+        return [p for p in self.parts if isinstance(p, PlacedText)]
+
+
+@dataclass
+class _Row:
+    """ブロックの中の1つの部品の、縦に積んだときの大きさ。"""
+
+    y_rel: int
+    top: int
+    bottom: int
+    width: int
+    text: str = ""
+    font: Optional[Font] = None
+    color: str = ""
+    logo: Optional[Image.Image] = None
+
+
+#: (フォントの名前, 大きさ px) → フォント
+FontLoader = Callable[[str, int], Font]
+#: (ロゴの指定, メーカー名) → ロゴの画像（RGBA）。無ければ None
+LogoLoader = Callable[[LogoItem, str], Optional[Image.Image]]
+
+
+class FrameLayouter:
+    """FrameSpec に従って、部品の位置を決める。"""
+
+    def __init__(self, spec: FrameSpec, font: FontLoader, logo: LogoLoader) -> None:
+        self.spec = spec
+        self._font = font
+        self._logo = logo
+        self._draw = ImageDraw.Draw(Image.new("RGB", (1, 1)))
+
+    # ---- 1. 基準の長さ ----
+    def reference(self, w: int, h: int) -> int:
+        """比率で書いた長さ（文字の大きさ・余白・行間・ロゴ）の基準（px）。
+
+        display の考え方:
+            note などは画像を記事の幅に合わせて縮小し、縦長の画像は scale.display_box の枠に収まるよう
+            さらに小さく表示する。そこで、出来上がるキャンバスの表示上の大きさ
+                D = max(キャンバス幅, キャンバス高さ × display_box)
+            が、写真の幅が基準の長さと同じ横写真のキャンバス幅と同じになるよう基準を決める。
+            横写真ではこれは写真の幅（= 長辺）になる。余白も基準に比例して変わるため、少しずつ近づけて求める。
+        """
+        long_side = max(w, h)
+        if self.spec.scale.basis != "display":
+            return long_side
+        box = parse_aspect(self.spec.scale.display_box or constants.DEFAULT_DISPLAY_BOX)
+        ref = float(w)
+        for _ in range(SCALE_MAX_ITER):
+            m = self.margins(w, h, ref)
+            canvas_w = w + m["left"] + m["right"]
+            canvas_h = h + m["top"] + m["bottom"]
+            shown = max(canvas_w, canvas_h * box) if box else canvas_w
+            base = self.margins(w, h, ref, apply_aspect=False)
+            plain_w = ref + base["left"] + base["right"]
+            new_ref = shown * ref / plain_w
+            if abs(new_ref - ref) < 0.5:
+                ref = new_ref
+                break
+            ref = new_ref
+        return max(1, int(round(ref)))
+
+    # ---- 2. 余白 ----
+    def margins(self, w: int, h: int, reference: float, apply_aspect: bool = True) -> Dict[str, int]:
+        """上下左右の余白（px）。margins.aspect があれば、その比率になるよう余白を足す。"""
+        spec = self.spec.margins
+        m = {k: to_px(getattr(spec, k), reference) for k in ("top", "bottom", "left", "right")}
+        aspect = spec.aspect
+        target = aspect.target(h > w) if (aspect is not None and apply_aspect) else None
+        if target:
+            cw = w + m["left"] + m["right"]
+            ch = h + m["top"] + m["bottom"]
+            if cw / ch < target:
+                # 横幅が足りない → 左右に均等に足す
+                extra = round(ch * target) - cw
+                m["left"] += extra // 2
+                m["right"] += extra - extra // 2
+            elif cw / ch > target:
+                # 高さが足りない → fill に従って上下に足す
+                extra = round(cw / target) - ch
+                if aspect.fill == "bottom":
+                    m["bottom"] += extra
+                elif aspect.fill == "top":
+                    m["top"] += extra
+                else:
+                    m["top"] += extra // 2
+                    m["bottom"] += extra - extra // 2
+        return m
+
+    # ---- 3・4. エリアと並べ方 ----
+    def layout(self, w: int, h: int, values: Mapping[str, str], make: str = "") -> FrameLayout:
+        """写真の大きさ (w, h) と、テンプレートに入れる値 values から、部品の位置を決める。"""
+        ref = self.reference(w, h)
+        m = self.margins(w, h, ref)
+        canvas = (w + m["left"] + m["right"], h + m["top"] + m["bottom"])
+        image_box = (m["left"], m["top"], m["left"] + w, m["top"] + h)
+        result = FrameLayout(canvas, image_box, m, ref)
+        areas = {"top": (0, image_box[1]), "bottom": (image_box[3], canvas[1])}
+        for block in self.spec.blocks:
+            result.parts += self._place_block(block, areas[block.area], image_box, ref, values, make)
+        # ロゴ・アイコンを先に、文字を後に描く（文字が前面に来るように）
+        result.parts.sort(key=lambda p: isinstance(p, PlacedText))
+        return result
+
+    def _rows(self, block: Block, ref: int, values: Mapping[str, str], make: str) -> List[_Row]:
+        rows: List[_Row] = []
+        y_rel = 0
+        for item in block.items:
+            if isinstance(item, TextItem):
+                text = item.text.format_map(values).strip()
+                if not text and item.skip_if_empty:
+                    continue
+                font = self._font(item.font, to_px(item.size, ref))
+            else:
+                logo = self._logo(item, make)
+                if logo is None:
+                    continue
+            if rows:
+                spacing = item.spacing if item.spacing is not None else block.spacing
+                y_rel += to_px(spacing, ref) if spacing is not None else 0
+            if isinstance(item, TextItem):
+                color = self.spec.color(item.color)
+                if block.fit == "ink":
+                    # 実際の文字の上端〜下端（文字の中身で変わる）
+                    left, top, right, bottom = self._draw.textbbox((0, y_rel), text, font=font)
+                    width = self._draw.textbbox((0, 0), text, font=font)[2] if text else 0
+                    if not text:
+                        top = bottom = y_rel
+                else:
+                    # 行の上端・下端は "Hg" の大きさで決める（文字の中身で行の位置がずれないように）
+                    _, top, _, bottom = self._draw.textbbox((0, y_rel), "Hg", font=font)
+                    width = int(self._draw.textlength(text, font=font)) if text else 0
+                rows.append(_Row(y_rel, top, bottom, width, text=text, font=font, color=color))
+            else:
+                logo_h = to_px(item.height, ref)
+                if logo_h <= 0:
+                    continue
+                logo_w = max(1, int(logo.width * (logo_h / logo.height)))
+                image = logo.resize((logo_w, logo_h), Image.Resampling.LANCZOS)
+                if item.opacity < 1.0:
+                    alpha = image.getchannel("A").point(lambda a: int(a * max(item.opacity, 0.0)))
+                    image.putalpha(alpha)
+                rows.append(_Row(y_rel, y_rel, y_rel + logo_h, logo_w, logo=image))
+        return rows
+
+    def _place_block(self, block: Block, area: Tuple[int, int], image_box: Tuple[int, int, int, int], ref: int,
+                     values: Mapping[str, str], make: str) -> List[Part]:
+        rows = self._rows(block, ref, values, make)
+        if not rows:
+            return []
+        block_top = min(r.top for r in rows)
+        block_bottom = max(r.bottom for r in rows)
+        offset = to_px(block.offset, ref)
+        area_h = area[1] - area[0]
+        if block.valign == "center":
+            base_y = area[0] + (area_h - (block_bottom - block_top)) // 2 - block_top + offset
+        elif block.valign == "start":
+            base_y = area[0] + offset
+        else:
+            base_y = area[1] - offset - block_bottom
+
+        ref_l, ref_r = image_box[0], image_box[2]
+        inset = to_px(block.inset, ref)
+        parts: List[Part] = []
+        for r in rows:
+            x = self._x(block.anchor, r.width, ref_l, ref_r, inset)
+            if r.logo is not None:
+                parts.append(PlacedLogo(x, base_y + r.y_rel, r.logo))
+            elif r.text:
+                parts.append(PlacedText(x, base_y + r.y_rel, r.text, r.font, r.color))
+
+        beside = block.beside
+        if beside is not None and beside.when.format_map(values).strip():
+            block_w = max(r.width for r in rows)
+            text_l = self._x(block.anchor, block_w, ref_l, ref_r, inset)
+            box = (text_l, base_y + block_top, text_l + block_w, base_y + block_bottom)
+            icon_h = int((box[3] - box[1]) * beside.scale)
+            if icon_h > 2:
+                gap = to_px(beside.gap, ref)
+                icon_w = int(icon_h * 4 * 0.72) // 4   # _location_pin と同じ幅
+                x = box[2] + gap if block.anchor == "start" else box[0] - gap - icon_w
+                color = self.spec.color(beside.color) if beside.color else rows[0].color or "#000000"
+                parts.append(PlacedIcon(int(x), (box[1] + box[3] - icon_h) // 2, icon_h, color, beside.icon))
+        return parts
+
+    @staticmethod
+    def _x(anchor: str, width: int, ref_l: int, ref_r: int, inset: int) -> int:
+        if anchor == "end":
+            return ref_r - inset - width
+        if anchor == "center":
+            return ref_l + (ref_r - ref_l - width) // 2
+        return ref_l + inset
