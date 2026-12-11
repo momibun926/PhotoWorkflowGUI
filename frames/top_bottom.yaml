@@ -75,7 +75,7 @@ blocks:
     anchor: end
     inset: 0.006
     spacing: 0.034
-    beside: {icon: location, when: "{location}", scale: 0.95, gap: 0.012, color: sub}
+    beside: {icon: location, when: "{location}", scale: 0.50, gap: 0.012, color: sub}
     items:
       - {text: "{location}", font: regular, size: 0.02, color: sub}
       - {text: "{date}", font: regular, size: 0.02, color: sub}
