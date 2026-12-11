@@ -165,3 +165,80 @@ def test_side_area_beside_icon_goes_right_of_start_aligned_rows(tmp_path):
     icon = [p for p in layout.parts if isinstance(p, PlacedIcon)][0]
     rows = [p for p in layout.texts() if p.x >= layout.image_box[2] and p.y < layout.image_box[1] + 100]
     assert icon.x > max(p.x + p.font.getlength(p.text) for p in rows)
+
+
+# ---- 余白の auto と、はみ出しの警告（J4） ----
+def test_bundled_frames_have_no_warnings():
+    for frame in FRAMES:
+        for size in [(1500, 1000), (1000, 1500)]:
+            assert ImageProcessor(FIXTURES / frame).layout(size, META).warnings == [], (frame, size)
+
+
+def _right_width(layout):
+    texts = [p for p in layout.texts() if p.x >= layout.image_box[2]]
+    return max(_ink(p)[2] for p in texts)
+
+
+def test_auto_side_margin_fits_the_longest_row(tmp_path):
+    from dataclasses import replace
+
+    p = ImageProcessor(_write(tmp_path, "right_bottom.yaml", lambda d: d["margins"].update(right="auto")))
+    short = p.layout((1500, 1000), META)
+    long = p.layout((1500, 1000), replace(META, lens="NIKKOR Z 180-600mm f/5.6-6.3 VR"))
+    assert short.warnings == [] and long.warnings == []
+    assert long.margins["right"] > short.margins["right"]
+    padding = int(short.reference * 0.02)
+    for layout in (short, long):
+        # 一番長い行の右に padding だけ空く（文字の幅の測り方の違いで数 px ずれる）
+        assert abs(layout.canvas_size[0] - _right_width(layout) - padding) <= 3
+
+
+def test_auto_top_and_bottom_margins(tmp_path):
+    def edit(d):
+        d["margins"].update(top="auto", bottom="auto", padding="20px")
+    layout = ImageProcessor(_write(tmp_path, "top_bottom.yaml", edit)).layout((1500, 1000), META)
+    assert layout.warnings == []
+    top_texts = [_ink(p) for p in layout.texts() if p.y < layout.image_box[1]]
+    # 行の高さ（fit: line）+ 上下の padding
+    assert min(b[1] for b in top_texts) >= 20 - 2
+    assert layout.image_box[1] - max(b[3] for b in top_texts) >= 20 - 2
+    assert layout.margins["top"] < ImageProcessor(FIXTURES / "top_bottom.yaml").layout((1500, 1000), META).margins["top"]
+
+
+def test_auto_margin_without_blocks_is_zero(tmp_path):
+    layout = ImageProcessor(_write(tmp_path, "right_bottom.yaml", lambda d: d["margins"].update(left="auto"))) \
+        .layout((1500, 1000), META)
+    assert layout.margins["left"] == 0 and layout.image_box[0] == 0
+
+
+def test_auto_margin_with_display_scale_converges(tmp_path):
+    p = ImageProcessor(_write(tmp_path, "top_bottom_left.yaml", lambda d: d["margins"].update(left="auto")))
+    for size in [(1500, 1000), (1000, 1500)]:
+        layout = p.layout(size, META)
+        assert layout.warnings == []
+        assert all(_ink(t)[0] >= 0 for t in layout.texts())
+
+
+def test_auto_side_margin_counts_the_beside_icon(tmp_path):
+    def edit(d):
+        d["margins"].update(right="auto")
+        d["blocks"][0]["beside"] = {"icon": "location", "when": "{location}"}
+    layout = ImageProcessor(_write(tmp_path, "right_bottom.yaml", edit)).layout((1500, 1000), META)
+    assert layout.warnings == []
+    icon = [p for p in layout.parts if isinstance(p, PlacedIcon)][0]
+    assert icon.x + int(icon.height * 0.72) <= layout.canvas_size[0]
+
+
+def test_warns_when_a_block_overflows_its_margin(tmp_path):
+    p = ImageProcessor(_write(tmp_path, "right_bottom.yaml", lambda d: d["margins"].update(right=0.05)))
+    warnings = p.layout((1500, 1000), META).warnings
+    assert len(warnings) == 2
+    assert "1番目のブロック（右の余白）" in warnings[0] and "右へ" in warnings[0]
+    assert "margins.right" in warnings[0]
+
+
+def test_warns_when_rows_are_taller_than_the_photo(tmp_path):
+    def edit(d):
+        d["blocks"][2]["spacing"] = 0.3     # 右の5行が写真の高さに入らない
+    warnings = ImageProcessor(_write(tmp_path, "left_right.yaml", edit)).layout((1500, 1000), META).warnings
+    assert len(warnings) == 1 and "3番目のブロック（右の余白）" in warnings[0]

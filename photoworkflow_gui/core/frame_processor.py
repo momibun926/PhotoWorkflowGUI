@@ -16,7 +16,7 @@ from concurrent.futures.process import BrokenProcessPool
 from dataclasses import asdict, replace
 from datetime import datetime
 from pathlib import Path
-from typing import Dict, List, Optional, Tuple
+from typing import Dict, List, Optional, Sequence, Tuple
 
 from PIL import Image, ImageDraw, ImageFont, ImageOps
 
@@ -275,7 +275,12 @@ class ImageProcessor:
         return self.layouter.layout(size[0], size[1], self.template_values(meta), meta.make)
 
     def compose(self, img: Image.Image, meta: PhotoMetadata, name: str = "") -> Image.Image:
-        """RGB の画像 img にフレームと撮影データを付けた画像を返す（保存はしない。プレビューにも使う）。"""
+        """RGB の画像 img にフレームと撮影データを付けた画像を返す（保存はしない）。"""
+        return self.compose_checked(img, meta, name)[0]
+
+    def compose_checked(self, img: Image.Image, meta: PhotoMetadata,
+                        name: str = "") -> Tuple[Image.Image, List[str]]:
+        """compose() と同じ画像と、配置の警告（余白からはみ出したブロックなど）を返す。プレビューにも使う。"""
         result = self.layout(img.size, meta)
         if result.reference != max(img.size):
             logger.debug("基準の長さ: %d px（長辺 %d px、%s）", result.reference, max(img.size), name)
@@ -290,16 +295,20 @@ class ImageProcessor:
                 canvas.paste(pin, (part.x, part.y), pin)
             elif isinstance(part, PlacedText):
                 draw.text((part.x, part.y), part.text, fill=part.color, font=part.font)
-        return canvas
+        return canvas, result.warnings
 
     def render(self, path: Path, meta: PhotoMetadata) -> Path:
         """1枚にフレームを付けて保存し、出力ファイルのパスを返す。失敗したら例外を送出する。"""
+        return self.render_checked(path, meta)[0]
+
+    def render_checked(self, path: Path, meta: PhotoMetadata) -> Tuple[Path, List[str]]:
+        """render() と同じく保存し、出力ファイルのパスと配置の警告を返す。"""
         with Image.open(path) as img:
             # 色空間（Adobe RGB / Display P3 など）を出力にも引き継ぐため、ICC プロファイルを控えておく。
             # RGB 以外（CMYK・グレースケール等）は RGB に変換するため、元のプロファイルは使えない
             icc_profile = img.info.get("icc_profile") if img.mode in ("RGB", "RGBA", "RGBX") else None
             img = ImageOps.exif_transpose(img).convert("RGB")
-        canvas = self.compose(img, meta, path.name)
+        canvas, warnings = self.compose_checked(img, meta, path.name)
 
         out_path = self.output_path(path)
         out_path.parent.mkdir(exist_ok=True, parents=True)
@@ -307,16 +316,16 @@ class ImageProcessor:
         if icc_profile:
             save_options["icc_profile"] = icc_profile
         canvas.save(out_path, "JPEG", **save_options)
-        return out_path
+        return out_path, warnings
 
     def _process_one(self, path: Path, meta: PhotoMetadata, current: int, total: int, events: "FrameEvents") -> bool:
         """1枚を処理して結果を通知する。失敗しても例外は出さず False を返す（残りの写真を続けるため）。"""
         try:
-            out_path = self.render(path, meta)
+            out_path, warnings = self.render_checked(path, meta)
         except Exception as e:
             _notify_failed(events, path, e)
             return False
-        _notify_done(events, path, out_path, current, total)
+        _notify_done(events, path, out_path, current, total, warnings)
         return True
 
     # ------------------------------------------------------------------
@@ -449,7 +458,7 @@ class ImageProcessor:
                 for future in as_completed(futures):
                     path, meta = pending.pop(futures[future])
                     try:
-                        out_path = future.result()
+                        out_path, warnings = future.result()
                     except BrokenProcessPool:
                         retry.append((path, meta))
                         continue
@@ -458,7 +467,7 @@ class ImageProcessor:
                         _notify_failed(events, path, e)
                         continue
                     done += 1
-                    _notify_done(events, path, out_path, done, total)
+                    _notify_done(events, path, out_path, done, total, warnings)
                     success_count += 1
         except Exception as e:
             logger.warning("並列処理を続けられないため、残りを1枚ずつ処理します: %s", e)
@@ -516,9 +525,13 @@ class FrameEvents:
         """1枚の処理に失敗した。"""
 
 
-def _notify_done(events: FrameEvents, path: Path, out_path: Path, current: int, total: int) -> None:
+def _notify_done(events: FrameEvents, path: Path, out_path: Path, current: int, total: int,
+                 warnings: Sequence[str] = ()) -> None:
     events.done(path, out_path, current, total)
     logger.info("画像処理完了: %s -> %s", path.name, out_path)
+    # 並列処理では別のプロセスで作るので、警告は結果と一緒に受け取ってここで出す
+    for warning in warnings:
+        logger.warning("フレームの配置 (%s): %s", path.name, warning)
 
 
 def _notify_failed(events: FrameEvents, path: Path, error: Exception) -> None:
@@ -537,9 +550,9 @@ def _init_worker(config_path: str) -> None:
     _worker_processor = ImageProcessor(Path(config_path))
 
 
-def _render_in_worker(path: Path, meta: PhotoMetadata) -> Path:
+def _render_in_worker(path: Path, meta: PhotoMetadata) -> Tuple[Path, List[str]]:
     assert _worker_processor is not None
-    return _worker_processor.render(path, meta)
+    return _worker_processor.render_checked(path, meta)
 
 
 # ------------------------------------------------------------------

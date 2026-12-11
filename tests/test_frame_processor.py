@@ -595,7 +595,8 @@ def test_run_fills_location_before_rendering(tmp_path):
     rendered = []
     with _with_metadata(p, [src], meta), \
             mock.patch("photoworkflow_gui.core.reverse_geocoder.ReverseGeocoder.lookup", return_value="Chiba, Choshi"), \
-            mock.patch.object(ImageProcessor, "render", lambda self, path, m: rendered.append(m) or path):
+            mock.patch.object(ImageProcessor, "render_checked",
+                              lambda self, path, m: (rendered.append(m) or path, [])):
         assert p.run(tmp_path, workers=1) == 1
     assert rendered[0].location == "Chiba, Choshi"
 
@@ -612,3 +613,12 @@ def test_step_reports_legacy_frame_clearly(tmp_path, capsys):
     legacy.write_text("fonts: {}\nlayout: {top: x, bottom: y}\noutput: {dir_name: x}\n", encoding="utf-8")
     assert run_frame_processing(tmp_path, str(legacy)) is False
     assert "古い書き方" in capsys.readouterr().out
+
+
+def test_run_logs_layout_warnings_with_file_name(tmp_path, caplog):
+    p = _edited(tmp_path, FIXTURES / "right_bottom.yaml", lambda d: d["margins"].update(right=0.05))
+    src = write_jpeg(tmp_path / "narrow.jpg")
+    with _with_metadata(p, [src], _tb_meta()), caplog.at_level("WARNING"):
+        assert p.run(tmp_path, workers=1) == 1
+    messages = [r.getMessage() for r in caplog.records if "フレームの配置" in r.getMessage()]
+    assert messages and "narrow.jpg" in messages[0] and "右の余白" in messages[0]
