@@ -20,7 +20,8 @@ scale: {basis: display, display_box: "18:28"}
 background: "#FFFFFF"   # フレームの色
 
 fonts:
-  regular: {family: Sofia Sans, weight: 300}
+  bold: {family: Sofia Sans, weight: 500}
+  regular: {family: Sofia Sans, weight: 100}
 
 colors:
   main: "#242203"   # カメラ名・レンズ名
@@ -41,23 +42,16 @@ location:
   language: en                     # en → "Chiba, Choshi" / ja → "千葉県, 銚子市"
   cache_file: location_cache.json  # 調べた地名を覚えておくファイル
 
-margins: {top: 0.065, bottom: 0.13, left: 0.04, right: 0.04}
+margins: {top: 0.050, bottom: 0.13, left: 0.04, right: 0.04}
 
 # fit: line（既定）は行の高さをフォントで決めるので、左右のブロックの行がそろう
 blocks:
-  # 左上: カメラ名
+  # 左上: カメラ名 レンズ名
   - area: top
     anchor: start
     inset: 0.006
     items:
-      - {text: "{camera}", font: regular, size: 0.024, color: main}
-
-  # 右上: レンズ名
-  - area: top
-    anchor: end
-    inset: 0.006
-    items:
-      - {text: "{lens}", font: regular, size: 0.024, color: main}
+      - {text: "{camera}   {lens}", font: bold, size: 0.020, color: main}
 
   # 左下: 撮影データ2行
   - area: bottom
@@ -66,9 +60,9 @@ blocks:
     spacing: 0.034
     items:
       - {text: "{focal_length_text}   f{f_number}   {shutter}   ISO {iso}   {exposure_bias}EV", font: regular,
-         size: 0.02, color: sub}
+         size: 0.018, color: sub}
       - {text: "MODE: {exposure_mode}   WB: {white_balance} {color_temperature}   Style: {style}", font: regular,
-         size: 0.02, color: sub}
+         size: 0.018, color: sub}
 
   # 右下: 地名（上）と撮影日（下）。地名があれば、地名の行の左に位置のアイコンを置く
   - area: bottom
@@ -77,7 +71,7 @@ blocks:
     spacing: 0.034
     beside: {icon: location, when: "{location}", scale: 1.9, gap: 0.012, color: sub}
     items:
-      - {text: "{location}", font: regular, size: 0.02, color: sub}
-      - {text: "{date}", font: regular, size: 0.02, color: sub}
+      - {text: "{location}", font: regular, size: 0.018, color: sub}
+      - {text: "{date}", font: regular, size: 0.018, color: sub}
 
 output: {dir: processed_photos_top_bottom, prefix: Frame_, quality: 100}
