@@ -49,3 +49,18 @@ def test_preview_uses_photos_and_writes_nothing(qtbot, tmp_path):
     frame_field = next(f for f in window.cards["frame"].fields if f.key == "external_tools.flame_config")
     assert frame_field.value() == "black.yaml"
     assert frame_field.is_changed()
+
+
+@requires_exiftool
+def test_preview_uses_the_card_font(qtbot, tmp_path):
+    window = MainWindow(config_path=_write_config(tmp_path))
+    qtbot.addWidget(window)
+    window.wait_for_scan()
+    card = window.cards["frame"]
+    font = next(f for f in card.fields if f.key == "frame.font")
+    assert font.value() == ""                       # 既定は「フレームのまま」
+    font.set_value("Sofia Sans")
+    dialog = window.show_frame_preview()
+    dialog.wait()
+    assert dialog.config.get("frame.font") == "Sofia Sans"
+    assert window.config.get("frame.font") is None  # 元の設定は変えない

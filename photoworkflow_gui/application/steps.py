@@ -17,6 +17,7 @@ from photoworkflow_gui.core.events import (
     CopyResult, ExifExportResult, FrameResult, GpsTagResult, GpxImportResult, StepResult,
 )
 from photoworkflow_gui.core.folder_flow import copy_target_fields
+from photoworkflow_gui.core.font_catalog import FontCatalog
 from photoworkflow_gui.core.frame_catalog import FrameCatalog
 from photoworkflow_gui.core.steps import STEPS, StepInfo
 
@@ -206,6 +207,15 @@ def frame_options() -> List[Tuple[str, str]]:
     return FrameCatalog().options()
 
 
+#: 「フォント」欄の、フレームに書かれたフォントのまま使う選択肢
+FRAME_FONT = ("フレームのまま", "")
+
+
+def font_options() -> List[Tuple[str, str]]:
+    """フォントの選択肢（フレームのまま + アプリの fonts/ にあるフォントのファミリー）。"""
+    return [FRAME_FONT] + [(family, family) for family in FontCatalog().families()]
+
+
 # ------------------------------------------------------------------
 # 6つのステップ
 # ------------------------------------------------------------------
@@ -287,6 +297,7 @@ DEFINITIONS: Tuple[StepDefinition, ...] = (
             FieldSpec(FOLDER, "元フォルダ", "directories.to_note"),
             FieldSpec(CHOICE, "フレーム", "external_tools.flame_config", options=frame_options,
                       part="frame_preview"),
+            FieldSpec(CHOICE, "フォント", "frame.font", options=font_options),
             FieldSpec(CHECK, "作成済みの写真も作り直す", "frame.overwrite_existing"),
         ),
         summary=(

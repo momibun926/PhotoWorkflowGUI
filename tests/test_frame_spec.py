@@ -132,3 +132,11 @@ def test_font_catalog_skips_unreadable_files(tmp_path, caplog):
     (folder / "broken.ttf").write_bytes(b"not a font")
     assert FontCatalog([folder]).faces == []
     assert any("broken.ttf" in r.getMessage() for r in caplog.records)
+
+
+def test_with_font_family_keeps_weights():
+    spec = load_frame_spec(FIXTURES / "custom_example.yaml")
+    changed = spec.with_font_family("Rubik")
+    assert {n: (r.family, r.weight) for n, r in changed.fonts.items()} == \
+        {n: ("Rubik", r.weight) for n, r in spec.fonts.items()}
+    assert spec.fonts["bold"].family == "Sofia Sans"       # 元は変わらない

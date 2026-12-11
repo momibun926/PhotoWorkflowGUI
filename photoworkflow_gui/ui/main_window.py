@@ -33,7 +33,7 @@ from photoworkflow_gui.core.config_manager import ConfigManager
 from photoworkflow_gui.core.folder_flow import FlowValues, build_flow_values
 from photoworkflow_gui.core.events import ExifExportResult, GpxImportResult, Level, ManualGpsResult, StepResult
 from photoworkflow_gui.core.steps import STEPS, StepInfo, step_by_key
-from photoworkflow_gui.core.workflow import EXIF_TSV_NAME, GpsSummary, gps_summary, gpx_summary
+from photoworkflow_gui.core.workflow import EXIF_TSV_NAME, GpsSummary, gps_summary, gpx_summary, with_overrides
 from photoworkflow_gui.ui.background import BackgroundTask
 from photoworkflow_gui.ui.folder_flow import FolderFlowDialog
 from photoworkflow_gui.ui.frame_preview import FramePreviewDialog
@@ -372,8 +372,10 @@ class MainWindow(QMainWindow):
         frame_field = next(f for f in card.fields if f.key == "external_tools.flame_config")
         options = [(frame_field.combo.itemText(i), frame_field.combo.itemData(i))
                    for i in range(frame_field.combo.count())]
+        # カードの「フォント」欄もプレビューに映す
+        config = with_overrides(self.config, {"frame.font": values.get("frame.font") or ""})
         dialog = FramePreviewDialog(options, values.get("external_tools.flame_config"),
-                                    Path(folder) if folder else None, self.config, self)
+                                    Path(folder) if folder else None, config, self)
         dialog.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose)
         dialog.use_frame.connect(frame_field.set_value)
         dialog.show()

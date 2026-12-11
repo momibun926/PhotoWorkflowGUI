@@ -155,3 +155,29 @@ def test_module_runs_frame_without_qt(tmp_path):
     report = json.loads(out.stdout)
     assert report["steps"][0]["result"]["created"] == 1
     assert list((note).glob("processed_photos_*/*.jpg"))
+
+
+def test_steps_json_lists_font_field(tmp_path):
+    code, out, _ = _main("steps", "--json", "--config", str(_config(tmp_path)))
+    assert code == cli.EXIT_OK
+    frame = next(s for s in json.loads(out) if s["step"] == "frame")
+    fonts = next(f for f in frame["fields"] if f["key"] == "frame.font")
+    assert "Rubik" in fonts["options"]
+
+
+@requires_exiftool
+def test_run_frame_with_font(tmp_path):
+    from PIL import Image
+
+    note = tmp_path / "to_note"
+    note.mkdir()
+    write_jpeg(note / "x.jpg", Model="NIKON Z 6_3")
+    outputs = {}
+    for font in ("", "Sofia Sans"):       # standard.yaml は Rubik
+        code, _, err = _main("run", "frame", "--config", str(_config(tmp_path)), "--set", f"frame.font={font}",
+                             "--set", "frame.overwrite_existing=true")
+        assert code == cli.EXIT_OK, err
+        made = next(note.glob("processed_photos_*/*.jpg"))
+        with Image.open(made) as img:
+            outputs[font] = img.tobytes()
+    assert outputs[""] != outputs["Sofia Sans"]   # 文字のフォントが変わる

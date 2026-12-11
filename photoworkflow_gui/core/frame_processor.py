@@ -56,13 +56,16 @@ def _default_workers() -> int:
 class ImageProcessor:
     """写真にフレームと撮影データを付けるクラス。"""
 
-    def __init__(self, config_path: Path, app_config=None, fonts: Optional[FontCatalog] = None) -> None:
+    def __init__(self, config_path: Path, app_config=None, fonts: Optional[FontCatalog] = None,
+                 font_family: Optional[str] = None) -> None:
         """
         Args:
             config_path: フレームのレイアウト設定（YAML）のパス
             app_config: ConfigManager（config.json）。exiftool のパス、対象拡張子、
-                並列数（frame.workers）に使う。None なら既定値
+                並列数（frame.workers）、フォント（frame.font）に使う。None なら既定値
             fonts: フォントの一覧。None なら YAML のフォルダ → アプリのフォルダの fonts/ から探す
+            font_family: フレームの文字すべてに使うフォントのファミリー。None なら app_config の frame.font、
+                空ならフレームのフォントのまま
         Raises:
             FileNotFoundError: YAML がない
             FrameSpecError: YAML の書き方が正しくない
@@ -73,11 +76,14 @@ class ImageProcessor:
         self.spec: FrameSpec = load_frame_spec(self.config_path)
         self.app_config = app_config
         self.fonts = fonts or FontCatalog([self.config_path.parent / FONT_DIR_NAME, APP_DIR / FONT_DIR_NAME])
+        # 知らせたこと（フォント・ロゴが見つからない）を写真ごとに繰り返さないため
+        self._warned: set = set()
+        self.font_family = self._choose_font_family(font_family)
+        if self.font_family:
+            self.spec = self.spec.with_font_family(self.font_family)
         self.layouter = FrameLayouter(self.spec, self._font, self._logo)
         # exiftool はメタデータを読むとき（run）だけ必要。並列処理用のプロセスでは作らない
         self._exif_reader: Optional[ExifReader] = None
-        # 知らせたこと（フォント・ロゴが見つからない）を写真ごとに繰り返さないため
-        self._warned: set = set()
         self._logos: Dict[Path, Image.Image] = {}
         # 直前の run で、フレーム付き画像が作成済みのため飛ばした写真の数
         self.last_skipped = 0
@@ -96,6 +102,17 @@ class ImageProcessor:
             return
         self._warned.add(key)
         logger.log(level, message)
+
+    def _choose_font_family(self, font_family: Optional[str]) -> str:
+        """フレームの文字すべてに使うファミリー（画面の「フォント」欄）。指定が無い・見つからなければ空。"""
+        if font_family is None and self.app_config is not None:
+            font_family = self.app_config.get("frame.font", "")
+        family = str(font_family or "").strip()
+        if family and self.fonts.find(family) is None:
+            self._warn_once(f"family:{family}", f"フォント「{family}」が fonts フォルダにないため、"
+                                                f"フレームのフォントのまま作ります")
+            return ""
+        return family
 
     def _resolve_path(self, path_str: str) -> Path:
         """相対パスを、YAML のあるフォルダ → アプリのフォルダ（main.py のある場所）の順に探す。
@@ -450,7 +467,7 @@ class ImageProcessor:
         pending = dict(enumerate(jobs))
         try:
             with ProcessPoolExecutor(
-                max_workers=workers, initializer=_init_worker, initargs=(str(self.config_path),)
+                max_workers=workers, initializer=_init_worker, initargs=(str(self.config_path), self.font_family)
             ) as pool:
                 futures = {pool.submit(_render_in_worker, p, meta): i for i, (p, meta) in pending.items()}
                 for future in as_completed(futures):
@@ -567,11 +584,11 @@ def _notify_failed(events: FrameEvents, path: Path, error: Exception) -> None:
 _worker_processor: Optional[ImageProcessor] = None
 
 
-def _init_worker(config_path: str) -> None:
+def _init_worker(config_path: str, font_family: str = "") -> None:
     global _worker_processor
     # 並列処理用のプロセスでも、警告（フォントの代わりなど）を同じログ・画面の形式で出す
     setup_logging()
-    _worker_processor = ImageProcessor(Path(config_path))
+    _worker_processor = ImageProcessor(Path(config_path), font_family=font_family)
 
 
 def _render_in_worker(path: Path, meta: PhotoMetadata) -> Tuple[Path, List[str]]:
