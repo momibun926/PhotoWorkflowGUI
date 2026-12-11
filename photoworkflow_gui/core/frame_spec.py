@@ -168,11 +168,14 @@ Item = Union[TextItem, LogoItem]
 
 @dataclass(frozen=True)
 class Beside:
-    """ブロックの横に置く部品（今は位置のアイコンだけ）。when の文字が空なら出さない。"""
+    """ブロックの横に置く部品（今は位置のアイコンだけ）。when の文字が空なら出さない。
+
+    アイコンは1行目の文字と同じ高さ（縦の中心が1行目の文字の中心）に置く。
+    """
 
     icon: str = "location"
     when: str = ""
-    scale: float = 0.9                 # ブロックの高さに対する大きさ
+    scale: float = 1.9                 # 1行目の文字の高さ（大文字の上端〜ベースライン）に対する大きさ
     gap: Length = 0.008                # 文字との間隔
     color: Optional[str] = None        # 省略すると1行目の色
 
@@ -468,7 +471,7 @@ def _block(r: _Reader, value: Any, where: str, fonts: Mapping[str, FontRef], col
             _check_color(r, color, f"{where} の beside.color", colors)
         beside = Beside(r.choice(be["icon"], f"{where} の beside.icon", ICONS),
                         r.text(be.get("when", ""), f"{where} の beside.when"),
-                        r.number(be.get("scale", 0.9), f"{where} の beside.scale"),
+                        r.number(be.get("scale", 1.9), f"{where} の beside.scale"),
                         r.length(be.get("gap", 0.008), f"{where} の beside.gap"),
                         None if color is None else str(color))
     return Block(

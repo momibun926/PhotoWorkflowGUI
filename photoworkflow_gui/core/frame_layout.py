@@ -23,7 +23,7 @@ from typing import Callable, Dict, List, Mapping, Optional, Tuple, Union
 from PIL import Image, ImageDraw, ImageFont
 
 from . import constants
-from .frame_spec import SIDE_AREAS, Block, FrameSpec, LogoItem, TextItem, parse_aspect, to_px
+from .frame_spec import SIDE_AREAS, Beside, Block, FrameSpec, LogoItem, TextItem, parse_aspect, to_px
 
 SIDES = ("top", "bottom", "left", "right")
 AREA_NAMES = {"top": "上", "bottom": "下", "left": "左", "right": "右"}
@@ -238,7 +238,7 @@ class FrameLayouter:
                 size = block_bottom - block_top          # 回すと、行の積み重ねの高さが余白の幅の向きになる
                 align = block.align
             elif side in SIDE_AREAS:
-                size = max(r.width for r in rows) + self._beside_width(block, block_bottom - block_top, ref, values)
+                size = max(r.width for r in rows) + self._beside_width(block, rows, ref, values)
                 align = block.align
             else:
                 size = block_bottom - block_top
@@ -252,15 +252,27 @@ class FrameLayouter:
                 need = max(need, offset + size + padding)
         return need
 
-    def _beside_width(self, block: Block, block_h: int, ref: float, values: Mapping[str, str]) -> int:
+    def _beside_width(self, block: Block, rows: List[_Row], ref: float, values: Mapping[str, str]) -> int:
         """ブロックの横に置くアイコンと、文字との間隔の幅（出さないときは 0）。"""
         beside = block.beside
         if beside is None or not beside.when.format_map(values).strip():
             return 0
-        icon_h = int(block_h * beside.scale)
+        icon_h, _ = self._icon_box(rows[0], beside)
         if icon_h <= 2:
             return 0
         return to_px(beside.gap, ref) + int(icon_h * 4 * 0.72) // 4
+
+    def _icon_box(self, row: _Row, beside: Beside) -> Tuple[int, float]:
+        """横のアイコンの (高さ, 縦の中心の y（ブロックの1行目の原点から測る）)。
+
+        アイコンは1行目（地名）にそろえる。文字の行なら、大文字の上端〜ベースライン（"H" の大きさ）を
+        基準にし、その高さの scale 倍の大きさで、その真ん中に中心を合わせる。ロゴの行ならロゴの高さが基準。
+        """
+        if row.font is not None:
+            _, top, _, bottom = self._draw.textbbox((0, row.y_rel), "H", font=row.font)
+        else:
+            top, bottom = row.top, row.bottom
+        return int((bottom - top) * beside.scale), (top + bottom) / 2
 
     @staticmethod
     def _check_fits(number: int, block: Block, parts: List[Part], area: Tuple[int, int, int, int]) -> str:
@@ -338,7 +350,7 @@ class FrameLayouter:
             flip = {"start": "end", "end": "start", "center": "center"}
             local_align = flip[block.anchor] if block.rotate == 90 else block.anchor
             text_w = max(r.width for r in rows)
-            beside_w = self._beside_width(block, block_h, ref, values)
+            beside_w = self._beside_width(block, rows, ref, values)
             text_l = 0 if local_align == "start" else beside_w
             inner = self._arrange(block, rows, -block_top,
                                   lambda w: self._along(local_align, w, text_l, text_l + text_w, 0),
@@ -385,17 +397,14 @@ class FrameLayouter:
 
         beside = block.beside
         if beside is not None and beside.when.format_map(values).strip():
-            block_top = min(r.top for r in rows)
-            block_bottom = max(r.bottom for r in rows)
-            box = (text_l, base_y + block_top, text_l + text_w, base_y + block_bottom)
-            icon_h = int((box[3] - box[1]) * beside.scale)
+            icon_h, center = self._icon_box(rows[0], beside)
             if icon_h > 2:
                 gap = to_px(beside.gap, ref)
                 icon_w = int(icon_h * 4 * 0.72) // 4   # _location_pin と同じ幅
                 # 行を左にそろえたブロックは右に、それ以外は左に置く
-                x = box[2] + gap if h_align == "start" else box[0] - gap - icon_w
+                x = text_l + text_w + gap if h_align == "start" else text_l - gap - icon_w
                 color = self.spec.color(beside.color) if beside.color else rows[0].color or "#000000"
-                parts.append(PlacedIcon(int(x), (box[1] + box[3] - icon_h) // 2, icon_h, color, beside.icon))
+                parts.append(PlacedIcon(int(x), base_y + round(center - icon_h / 2), icon_h, color, beside.icon))
         return parts
 
     @staticmethod

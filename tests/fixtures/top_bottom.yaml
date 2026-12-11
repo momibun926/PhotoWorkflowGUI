@@ -70,12 +70,12 @@ blocks:
       - {text: "MODE: {exposure_mode}   WB: {white_balance} {color_temperature}   Style: {style}", font: regular,
          size: 0.02, color: sub}
 
-  # 右下: 地名（上）と撮影日（下）。地名があれば、左に位置のアイコンを置く
+  # 右下: 地名（上）と撮影日（下）。地名があれば、地名の行の左に位置のアイコンを置く
   - area: bottom
     anchor: end
     inset: 0.006
     spacing: 0.034
-    beside: {icon: location, when: "{location}", scale: 0.95, gap: 0.012, color: sub}
+    beside: {icon: location, when: "{location}", scale: 1.9, gap: 0.012, color: sub}
     items:
       - {text: "{location}", font: regular, size: 0.02, color: sub}
       - {text: "{date}", font: regular, size: 0.02, color: sub}
