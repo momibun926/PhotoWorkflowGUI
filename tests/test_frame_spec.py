@@ -6,7 +6,7 @@ import pytest
 import yaml
 
 from conftest import FIXTURES, FRAMES, ROOT
-from photoworkflow_gui.core.font_catalog import FontCatalog, weight_from_style
+from photoworkflow_gui.core.font_catalog import FontCatalog, split_family_style, weight_from_style
 from photoworkflow_gui.core.frame_spec import (
     FrameSpecError, LogoItem, TextItem, load_frame_spec, parse_aspect, parse_frame_spec, to_px,
 )
@@ -124,6 +124,26 @@ def test_font_catalog_lists_bundled_fonts(tmp_path):
     assert catalog.find("Sofia Sans", 300).path.name == "SofiaSans-Light.ttf"
     assert catalog.find("sofiasans", 900).path.name == "SofiaSans-Regular.ttf"  # いちばん近い太さ
     assert catalog.find("No Such Font") is None
+
+
+@pytest.mark.parametrize("family, style, expected", [
+    ("M PLUS 1p Light", "Regular", ("M PLUS 1p", "Light")),
+    ("Foo Extra Light", "Italic", ("Foo", "Extra Light Italic")),
+    ("Inter", "Light", ("Inter", "Light")),
+    ("Sofia Sans", "Regular", ("Sofia Sans", "Regular")),
+    ("Black", "Regular", ("Black", "Regular")),  # ファミリー名が太さの言葉だけなら変えない
+])
+def test_split_family_style(family, style, expected):
+    assert split_family_style(family, style) == expected
+
+
+def test_font_catalog_bundled_families():
+    """同梱のフォントは、太さごとにファミリーが分かれず1つにまとまる。"""
+    catalog = FontCatalog([ROOT / "fonts"])
+    assert set(catalog.families()) == {
+        "Fraunces", "Inter", "JetBrains Mono", "Lora", "M PLUS 1p", "Outfit", "Rubik", "Sofia Sans"}
+    assert catalog.find("M PLUS 1p", 300).path.name == "MPLUS1p-Light.ttf"
+    assert catalog.find("Lora", 300).path.name == "Lora-Regular.ttf"  # Light が無ければいちばん近い太さ
 
 
 def test_font_catalog_skips_unreadable_files(tmp_path, caplog):

@@ -44,6 +44,23 @@ def weight_from_style(style: str) -> int:
     return 400
 
 
+def split_family_style(family: str, style: str) -> Tuple[str, str]:
+    """古い書き方のフォントは、太さがファミリー名に入っている（"M PLUS 1p Light" + "Regular"）。
+    そのときは太さの言葉をスタイル名へ移して、ほかの太さと同じファミリーにまとめる。"""
+    if style.lower() not in ("regular", "italic", "normal", "oblique"):
+        return family, style
+    words = family.split()
+    for n in (2, 1):  # "Extra Light" のような2語を先に見る
+        if len(words) <= n:
+            continue
+        tail = "".join(words[-n:]).lower()
+        if tail in _WEIGHTS and tail not in ("regular", "normal"):
+            weight = " ".join(words[-n:])
+            rest = " ".join(words[:-n])
+            return rest, weight if style.lower() in ("regular", "normal") else f"{weight} {style}"
+    return family, style
+
+
 def _key(family: str) -> str:
     """ファミリー名の比べ方（大文字小文字と空白を区別しない）。"""
     return family.lower().replace(" ", "")
@@ -98,8 +115,7 @@ def _scan(dirs: Tuple[Path, ...]) -> Tuple[FontFace, ...]:
             except OSError as e:
                 logger.warning("フォントを読めないため飛ばします: %s (%s)", path, e)
                 continue
-            family = family or path.stem
-            style = style or "Regular"
+            family, style = split_family_style(family or path.stem, style or "Regular")
             italic = "italic" in style.lower() or "oblique" in style.lower()
             face = FontFace(family, style, weight_from_style(style), path, italic)
             key = (_key(family), face.weight, italic)
