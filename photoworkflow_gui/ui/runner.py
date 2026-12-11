@@ -1,7 +1,7 @@
 """ステップを別スレッドで実行し、表示を画面へ流す。
 
 処理（core/workflow.run_step）は時間がかかるため、画面が固まらないよう QThread で動かす。
-処理の表示（core/console）は ConsoleSink を通して Qt のシグナルになり、画面側のスレッドで受け取る。
+処理の表示と結果（core/events.StepEvents）は Qt のシグナルになり、画面側のスレッドで受け取る。
 """
 
 import logging
@@ -9,6 +9,7 @@ import logging
 from PySide6.QtCore import QObject, QThread, Signal, Slot
 
 from photoworkflow_gui.core import console
+from photoworkflow_gui.core.events import Level, StepResult
 from photoworkflow_gui.core.steps import StepInfo
 from photoworkflow_gui.core.workflow import WorkflowContext, run_step
 
@@ -16,16 +17,20 @@ logger = logging.getLogger(__name__)
 
 
 class SignalSink(QObject):
-    """core/console の表示を Qt のシグナルに変える（ConsoleSink）。"""
+    """処理の表示と結果を Qt のシグナルに変える（events.StepEvents の受け手）。"""
 
     line_written = Signal(str)
+    notice_posted = Signal(str, str)   # (info / warning / error, 文)
     progress_changed = Signal(str, int, int, str)
     progress_ended = Signal(str)
-    reported = Signal(dict)
+    result_reported = Signal(object)   # StepResult
     log_record = Signal(str, str)   # (warning / error, 文)
 
     def line(self, text: str) -> None:
         self.line_written.emit(text)
+
+    def notice(self, level: Level, text: str) -> None:
+        self.notice_posted.emit(Level(level).value, text)
 
     def progress(self, label: str, current: int, total: int, name: str) -> None:
         self.progress_changed.emit(label, current, total, name)
@@ -33,8 +38,8 @@ class SignalSink(QObject):
     def progress_end(self, label: str) -> None:
         self.progress_ended.emit(label)
 
-    def report(self, values: dict) -> None:
-        self.reported.emit(values)
+    def result(self, result: StepResult) -> None:
+        self.result_reported.emit(result)
 
 
 class QtLogHandler(logging.Handler):

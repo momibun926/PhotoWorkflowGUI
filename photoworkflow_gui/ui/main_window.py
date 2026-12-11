@@ -5,7 +5,6 @@
 """
 
 import logging
-import re
 from datetime import datetime
 from pathlib import Path
 from typing import Any, Dict, Optional
@@ -28,6 +27,9 @@ from PySide6.QtWidgets import (
 
 from photoworkflow_gui import __version__
 from photoworkflow_gui.core.config_manager import ConfigManager
+from photoworkflow_gui.core.events import (
+    CopyResult, ExifExportResult, FrameResult, GpsTagResult, GpxImportResult, Level, StepResult,
+)
 from photoworkflow_gui.core.presets import (
     Preset,
     PresetStore,
@@ -66,7 +68,6 @@ from photoworkflow_gui.ui.step_card import StepCard
 
 logger = logging.getLogger(__name__)
 
-_ANSI_RE = re.compile(r"\033\[[0-9;]*m")
 
 
 def _n(value: Any) -> str:
@@ -92,6 +93,8 @@ class MainWindow(CardsMixin, PresetsMixin, QMainWindow):
         self.current_preset: Optional[Preset] = None
         self.cards: Dict[str, StepCard] = {}
         self._running_key: Optional[str] = None
+        #: 最後に実行したときの、ステップごとの結果（key → StepResult）
+        self.results: Dict[str, StepResult] = {}
         self._map_written = 0
         self._scan_task: Optional[BackgroundTask] = None
         self._scan_pending = False
@@ -142,13 +145,13 @@ class MainWindow(CardsMixin, PresetsMixin, QMainWindow):
         self.setCentralWidget(central)
 
         self.sink.line_written.connect(self.detail_dialog.view.append_line)
-        self.sink.line_written.connect(self._on_line)
+        self.sink.notice_posted.connect(self._on_notice)
         self.sink.log_record.connect(self._on_log_record)
         self.sink.progress_changed.connect(self._on_progress)
-        self.sink.reported.connect(self._on_report)
+        self.sink.result_reported.connect(self._on_result)
         self.runner.started.connect(self._on_step_started)
         self.runner.finished.connect(self._on_step_finished)
-        self._last_report: Dict[str, Any] = {}
+        self._last_result: Optional[StepResult] = None
 
         self._build_menu()
         self._build_cards()
@@ -371,7 +374,8 @@ class MainWindow(CardsMixin, PresetsMixin, QMainWindow):
         folder = Path(card.overrides().get("directories.from_camera") or "")
         gpx = gpx_summary(folder, self.config) if str(folder) not in ("", ".") else None
         if gpx is not None:
-            new = self._last_new_gpx if hasattr(self, "_last_new_gpx") else None
+            last = self.results.get("gpx_import")
+            new = last.new if isinstance(last, GpxImportResult) else None
             card.set_kv("files", f"{gpx.count} 件" + (f"（新規 {new}）" if new is not None else ""))
             card.set_kv("latest", gpx.latest_name or "–")
             card.set_kv("date", gpx.latest_date or "–")
@@ -471,21 +475,20 @@ class MainWindow(CardsMixin, PresetsMixin, QMainWindow):
     @Slot(object)
     def _on_step_started(self, step: StepInfo) -> None:
         self._running_key = step.key
-        self._last_report = {}
+        self._last_result = None
         self.cards[step.key].set_notice(None)
         self.cards[step.key].set_state("running")
         self.detail_dialog.view.append_line("")
         self._update_controls()
 
-    @Slot(str)
-    def _on_line(self, text: str) -> None:
-        """処理の表示のうち、ステップ全体の警告・エラーだけをログ欄にも出す（写真1枚ごとのものは出さない）。"""
-        plain = _ANSI_RE.sub("", text).strip()
+    @Slot(str, str)
+    def _on_notice(self, level: str, text: str) -> None:
+        """ステップ全体の警告・エラーをログ欄に出す（写真1枚ごとのものは詳しいログにだけ出る）。"""
         prefix = f"[{step_by_key(self._running_key).number}] " if self._running_key else ""
-        if plain.startswith("-> [エラー]"):
-            self.log_panel.add(prefix + plain[len("-> "):], ERROR)
-        elif plain.startswith("-> [警告]"):
-            self.log_panel.add(prefix + plain[len("-> "):], WARNING)
+        if level == Level.ERROR.value:
+            self.log_panel.add(f"{prefix}[エラー] {text}", ERROR)
+        elif level == Level.WARNING.value:
+            self.log_panel.add(f"{prefix}[警告] {text}", WARNING)
 
     @Slot(str, str)
     def _on_log_record(self, level: str, text: str) -> None:
@@ -497,57 +500,51 @@ class MainWindow(CardsMixin, PresetsMixin, QMainWindow):
         if self._running_key:
             self.cards[self._running_key].show_progress(label, current, total, name)
 
-    @Slot(dict)
-    def _on_report(self, values: dict) -> None:
-        self._last_report = values
+    @Slot(object)
+    def _on_result(self, result: StepResult) -> None:
+        self._last_result = result
 
     @Slot(object, bool)
     def _on_step_finished(self, step: StepInfo, ok: bool) -> None:
         self._running_key = None
         card = self.cards[step.key]
-        r = self._last_report
-        state, detail, level = self._apply_report(step, card, r, ok)
+        result = self._last_result
+        if result is not None:
+            self.results[step.key] = result
+        state, detail, level = self._apply_result(card, result, ok)
         card.set_state(state, datetime.now().strftime("%H:%M"))
         word = {"done": "完了", "attention": "完了（要確認あり）", "failed": "失敗"}[state]
         self.log_panel.add(f"[{step.number}] {step.short_label}　{word}{detail}", level)
         self.refresh_summaries()
         self._update_controls()
 
-    def _apply_report(self, step: StepInfo, card: StepCard, r: Dict[str, Any], ok: bool):
+    def _apply_result(self, card: StepCard, r: Optional[StepResult], ok: bool):
         """ステップの結果をまとめ欄に入れ、(状態, ログの補足, ログの種類) を返す。"""
         if not ok:
             return "failed", "", ERROR
-        attention = False
         detail = ""
-        if step.key == "gpx_import" and r:
-            self._last_new_gpx = r.get("new", 0)
-            attention = bool(r.get("conflicts"))
-            detail = f"（新規 {r.get('new', 0)} 件）"
-        elif step.key == "gps_tag" and r:
-            written = r.get("updated", 0) + r.get("skipped_existing", 0)
-            missing = r.get("not_tagged", 0)
-            attention = bool(missing or r.get("error_files"))
-            detail = f"（{_n(written)} / {_n(written + missing)}）"
-            if missing:
-                reasons = "、".join(f"{k} {v}" for k, v in (r.get("reasons") or {}).items())
-                self.log_panel.add(f"[警告] {_n(missing)} 枚に位置情報を付けられませんでした"
+        if isinstance(r, GpxImportResult):
+            detail = f"（新規 {r.new} 件）"
+        elif isinstance(r, GpsTagResult):
+            detail = f"（{_n(r.with_gps)} / {_n(r.with_gps + r.not_tagged)}）"
+            if r.not_tagged:
+                reasons = "、".join(f"{k} {v}" for k, v in r.reasons.items())
+                self.log_panel.add(f"[警告] {_n(r.not_tagged)} 枚に位置情報を付けられませんでした"
                                    + (f"（{reasons}）" if reasons else ""), WARNING)
-        elif step.key == "copy" and r:
-            card.set_kv("jpeg", f"{_n(r.get('jpeg_copied'))} / {_n(r.get('jpeg_total'))}")
-            card.set_kv("raw", f"{_n(r.get('raw_copied'))} / {_n(r.get('raw_total'))}")
-            card.set_kv("unknown", _n(r.get("unknown_date")))
-            card.set_kv("trashed", _n(r.get("trashed")) if r.get("trash_sources", True) else "残しました")
-            attention = bool(r.get("unknown_date") or r.get("trash_failed"))
-            detail = f"（JPEG {_n(r.get('jpeg_copied'))}・RAW {_n(r.get('raw_copied'))}）"
-        elif step.key == "exif_export" and r:
-            card.set_kv("written", _n(r.get("written")))
-            self._exif_output = r.get("output_dir") or ""
-            self._exif_tsv = r.get("tsv_path") or ""
-            detail = f"（{_n(r.get('written'))} 枚）"
-        elif step.key == "frame" and r:
-            card.set_kv("created", _n(r.get("created")))
-            card.set_kv("skipped", _n(r.get("skipped")))
-            detail = f"（新しく作成 {_n(r.get('created'))}）"
+        elif isinstance(r, CopyResult):
+            card.set_kv("jpeg", f"{_n(r.jpeg_copied)} / {_n(r.jpeg_total)}")
+            card.set_kv("raw", f"{_n(r.raw_copied)} / {_n(r.raw_total)}")
+            card.set_kv("unknown", _n(r.unknown_date))
+            card.set_kv("trashed", _n(r.trashed) if r.trash_sources else "残しました")
+            detail = f"（JPEG {_n(r.jpeg_copied)}・RAW {_n(r.raw_copied)}）"
+        elif isinstance(r, ExifExportResult):
+            card.set_kv("written", _n(r.written))
+            detail = f"（{_n(r.written)} 枚）"
+        elif isinstance(r, FrameResult):
+            card.set_kv("created", _n(r.created))
+            card.set_kv("skipped", _n(r.skipped))
+            detail = f"（新しく作成 {_n(r.created)}）"
+        attention = r is not None and r.attention
         return ("attention" if attention else "done"), detail, (WARNING if attention else INFO)
 
     # ------------------------------------------------------------------

@@ -4,6 +4,7 @@ MainWindow が受け継いで使う。カードを並べる・値を入れる・
 """
 
 from pathlib import Path
+from typing import Optional
 
 from PySide6.QtCore import Qt, QUrl, Slot
 from PySide6.QtGui import QDesktopServices
@@ -15,6 +16,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from photoworkflow_gui.core.events import ExifExportResult
 from photoworkflow_gui.core.frame_catalog import FrameCatalog
 from photoworkflow_gui.core.steps import StepInfo
 from photoworkflow_gui.core.workflow import EXIF_TSV_NAME
@@ -138,15 +140,22 @@ class CardsMixin:
         folder = self.cards["exif_export"].overrides().get("directories.to_note") or ""
         return Path(folder) / "exif_data"
 
+    def _exif_result(self) -> Optional[ExifExportResult]:
+        """最後に実行した 5 EXIF抽出・書き出しの結果。まだ実行していなければ None。"""
+        last = self.results.get("exif_export")
+        return last if isinstance(last, ExifExportResult) else None
+
     @Slot()
     def _open_tsv(self) -> None:
-        tsv = Path(getattr(self, "_exif_tsv", "") or self._exif_dir() / EXIF_TSV_NAME)
+        last = self._exif_result()
+        tsv = Path(last.tsv_path if last and last.tsv_path else self._exif_dir() / EXIF_TSV_NAME)
         if tsv.is_file():
             QDesktopServices.openUrl(QUrl.fromLocalFile(str(tsv)))
 
     @Slot()
     def _open_exif_folder(self) -> None:
-        folder = Path(getattr(self, "_exif_output", "") or self._exif_dir())
+        last = self._exif_result()
+        folder = Path(last.output_dir if last and last.output_dir else self._exif_dir())
         if not folder.is_dir():
             folder = folder.parent
         if folder.is_dir():

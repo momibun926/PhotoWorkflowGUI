@@ -15,8 +15,10 @@
   - auto（既定）: 画面（対話端末）に表示しているときだけ色を付ける。ファイルなどに出力しているとき、
     環境変数 NO_COLOR があるとき、TERM=dumb のときは付けない
   - always: いつも付ける / never: 付けない
-GUI 版では set_sink() で出力先（ConsoleSink）を渡すと、行の表示と写真1枚ごとの進み具合が
+GUI 版では set_sink() で出力先（events.StepEvents）を渡すと、行の表示と写真1枚ごとの進み具合が
 画面へ流れる（ターミナルには出さない）。色の ANSI コードはそのまま渡すので、受け取る側で色に直す。
+警告・エラー（warning / error）は行の表示に加えて notice として、ステップの結果は result() で
+型の付いた形（events.StepResult）のまま渡す。受け取る側は表示の文字列を読み解かなくてよい。
 
 色は ANSI のエスケープコードで付ける（追加のパッケージは不要）。Windows では Windows 10 以降の
 コンソールの色表示（仮想ターミナル処理）を最初に色を使うときに有効にし、有効にできなければ色なしにする。
@@ -28,7 +30,9 @@ import shutil
 import sys
 import time
 import unicodedata
-from typing import Iterable, Optional, Protocol
+from typing import Iterable, Optional
+
+from .events import Level, StepEvents, StepResult
 
 RULE = "=" * 50
 #: 一覧に表示するファイル名の最大件数（多すぎると画面が流れてしまうため。全件はログに残す）
@@ -42,37 +46,29 @@ LABEL_WIDTH = 18
 _per_file = False
 
 
-class ConsoleSink(Protocol):
-    """表示の出力先（GUI 版で画面に流すため）。set_sink() で設定する。"""
-
-    def line(self, text: str) -> None:
-        """1行を表示する。text には色の ANSI コードが入っていることがある。"""
-
-    def progress(self, label: str, current: int, total: int, name: str) -> None:
-        """写真1枚ごとの進み具合（label の処理で current/total 件目、name は今のファイル名）。"""
-
-    def progress_end(self, label: str) -> None:
-        """label の処理が終わった（完了・中断どちらも）。"""
-
-    def report(self, values: dict) -> None:
-        """ステップの結果の数値（画面のまとめ欄に出すもの）。"""
-
+#: 表示の出力先の型（以前の名前。events.StepEvents と同じ）
+ConsoleSink = StepEvents
 
 #: 表示の出力先。None ならターミナル（print）
-_sink: Optional[ConsoleSink] = None
+_sink: Optional[StepEvents] = None
 
 
-def set_sink(sink: Optional[ConsoleSink]) -> None:
+def set_sink(sink: Optional[StepEvents]) -> None:
     """表示の出力先を変える。None でターミナルに戻す。"""
     global _sink, _color_enabled
     _sink = sink
     _color_enabled = None
 
 
-def report(**values) -> None:
-    """ステップの結果の数値を出力先（GUI のまとめ欄）へ渡す。ターミナルでは何もしない。"""
-    if _sink is not None and hasattr(_sink, "report"):
-        _sink.report(dict(values))
+def result(value: StepResult) -> None:
+    """ステップの結果を出力先（GUI のまとめ欄）へ渡す。ターミナルでは何もしない（まとめは item で表示済み）。"""
+    if _sink is not None and hasattr(_sink, "result"):
+        _sink.result(value)
+
+
+def _notice(level: Level, text: str) -> None:
+    if _sink is not None and hasattr(_sink, "notice"):
+        _sink.notice(level, text)
 
 
 def _out(text: str = "", end: str = "\n") -> None:
@@ -245,11 +241,15 @@ def message(text: str) -> None:
 
 
 def error(text: str, blank_line_before: bool = False) -> None:
+    """ステップ全体のエラー。画面ではログ欄にも出る。"""
     _print_line(("\n" if blank_line_before else "") + paint(f" -> [エラー] {text}", "error"))
+    _notice(Level.ERROR, text)
 
 
 def warning(text: str) -> None:
+    """ステップ全体の警告。画面ではログ欄にも出る。"""
     _print_line(paint(f" -> [警告] {text}", "warning"))
+    _notice(Level.WARNING, text)
 
 
 def format_duration(seconds: float) -> str:
