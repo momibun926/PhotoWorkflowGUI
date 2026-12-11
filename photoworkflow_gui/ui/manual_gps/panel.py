@@ -28,7 +28,8 @@ from PySide6.QtWidgets import (
 from photoworkflow_gui.ui import theme
 from photoworkflow_gui.ui.manual_gps.map_page import MAP_HTML
 from photoworkflow_gui.core.manual_gps import GPS_NO, GPS_UNKNOWN, GPS_YES
-from photoworkflow_gui.ui.manual_gps.workers import LoadWorker, WriteWorker
+from photoworkflow_gui.ui.background import BackgroundTask
+from photoworkflow_gui.ui.manual_gps.workers import LoadedPhoto, WrittenPhoto, load_photos, write_photos
 
 logger = logging.getLogger(__name__)
 
@@ -60,6 +61,8 @@ class ManualGpsPanel(QWidget):
 
     #: 写真への書き込みが終わった（成功件数, 全体件数）。件数の数え直しに使う
     written = Signal(int, int)
+    #: 読み込みが終わった（読み込んだ件数）。届いたときには is_busy() は False
+    loaded = Signal(int)
 
     def __init__(self, parent: Optional[QWidget] = None, thumb_size: int = 150) -> None:
         super().__init__(parent)
@@ -67,8 +70,9 @@ class ManualGpsPanel(QWidget):
         self.config: Any = None
         self.current_dir = ""
         self.selected_coords: Optional[Tuple[float, float]] = None
-        self.loader: Optional[LoadWorker] = None
-        self.writer: Optional[WriteWorker] = None
+        self.loader: Optional[BackgroundTask] = None
+        self.writer: Optional[BackgroundTask] = None
+        self._write_coords: Optional[Tuple[float, float]] = None
         self.items_by_path: Dict[str, QListWidgetItem] = {}
         self.browser = None  # 地図は最初に読み込むときに作る（起動を軽くするため）
 
@@ -165,11 +169,11 @@ class ManualGpsPanel(QWidget):
 
     # ---- 読み込み ----
     def is_busy(self) -> bool:
-        return bool((self.loader and self.loader.isRunning()) or (self.writer and self.writer.isRunning()))
+        return self.loader is not None or self.writer is not None
 
     def load_folder(self, directory: str, config: Any = None, only_missing: bool = False) -> None:
         """フォルダの写真を読み込んで一覧に並べる。only_missing なら位置情報のない写真だけを並べる。"""
-        if self.writer and self.writer.isRunning():
+        if self.writer is not None:
             return
         self.stop_loading()
         self.config = config
@@ -180,19 +184,30 @@ class ManualGpsPanel(QWidget):
         self.current_dir = directory
         self.pbar.setValue(0)
         self.status_lbl.setText(f"読み込み中: {directory}")
-        self.loader = LoadWorker(directory, self.thumb_size, config)
+        thumb_size = self.thumb_size
+        self.loader = BackgroundTask(lambda control: load_photos(control, directory, thumb_size, config),
+                                     self, controlled=True)
         self.loader.progress.connect(self._add_item)
-        self.loader.finished_loading.connect(self._on_load_finished)
+        self.loader.done.connect(self._on_load_finished)
+        self.loader.finished.connect(self._on_loader_finished)
+        self._loaded_count = 0
         self.loader.start()
         self._update_buttons()
 
     def stop_loading(self) -> None:
-        if self.loader and self.loader.isRunning():
-            self.loader.stop()
+        if self.loader is not None:
+            self.loader.cancel()
             self.loader.wait()
 
-    @Slot(int, int, str, object, object)
-    def _add_item(self, current: int, total: int, filename: str, qimg, gps_info) -> None:
+    @Slot()
+    def _on_loader_finished(self) -> None:
+        self.loader = None
+        self._update_buttons()
+        self.loaded.emit(self._loaded_count)
+
+    @Slot(object)
+    def _add_item(self, photo: LoadedPhoto) -> None:
+        current, total, filename, qimg, gps_info = photo.current, photo.total, photo.filename, photo.image, photo.gps
         self.pbar.setMaximum(total)
         self.pbar.setValue(current)
         self.status_lbl.setText(f"読み込み中 ({current}/{total}): {filename}")
@@ -209,7 +224,7 @@ class ManualGpsPanel(QWidget):
         self.items_by_path[path] = item
         self.list_widget.addItem(item)
 
-    @Slot(int)
+    @Slot(object)
     def _on_load_finished(self, count: int) -> None:
         n_yes, n_no, n_unknown = self.count_states()
         if count == 0:
@@ -219,7 +234,7 @@ class ManualGpsPanel(QWidget):
             text = f"{shown}（GPSあり {n_yes}・GPSなし {n_no}"
             text += f"・判定できず {n_unknown}）" if n_unknown else "）"
         self.status_lbl.setText(text)
-        self._update_buttons()
+        self._loaded_count = count
 
     def count_states(self) -> Tuple[int, int, int]:
         states = [self.list_widget.item(i).data(ROLE_GPS) for i in range(self.list_widget.count())]
@@ -327,27 +342,40 @@ class ManualGpsPanel(QWidget):
                 return False
         self.pbar.setMaximum(len(selected))
         self.pbar.setValue(0)
-        self.writer = WriteWorker([i.data(ROLE_PATH) for i in selected], lat, lng, self.config)
+        paths, config = [i.data(ROLE_PATH) for i in selected], self.config
+        self._write_coords = (lat, lng)
+        self.writer = BackgroundTask(lambda control: write_photos(control, paths, lat, lng, config),
+                                     self, controlled=True)
         self.writer.progress.connect(self._on_write_progress)
-        self.writer.file_done.connect(self._on_write_file_done)
-        self.writer.finished_writing.connect(self._on_write_finished)
+        self._write_outcome = (0, len(paths))
+        self.writer.done.connect(self._on_write_done)
+        self.writer.failed.connect(self._on_write_failed)
+        self.writer.finished.connect(self._on_writer_finished)
         self.writer.start()
         self._update_buttons()
         return True
 
-    @Slot(int, int, str)
-    def _on_write_progress(self, current: int, total: int, name: str) -> None:
-        self.pbar.setValue(current)
-        self.status_lbl.setText(f"書き込み中 ({current}/{total}): {name}")
-
-    @Slot(str, bool)
-    def _on_write_file_done(self, path: str, ok: bool) -> None:
+    @Slot(object)
+    def _on_write_progress(self, photo: WrittenPhoto) -> None:
+        self.pbar.setValue(photo.current)
+        self.status_lbl.setText(f"書き込み中 ({photo.current}/{photo.total}): {os.path.basename(photo.path)}")
         # 成功したファイルだけ「GPSあり」にする
-        if not ok or self.writer is None:
-            return
-        item = self.items_by_path.get(path)
-        if item is not None:
-            self.apply_gps_state(item, GPS_YES, (self.writer.lat, self.writer.lng))
+        item = self.items_by_path.get(photo.path)
+        if photo.ok and item is not None:
+            self.apply_gps_state(item, GPS_YES, self._write_coords)
+
+    @Slot(object)
+    def _on_write_done(self, result) -> None:
+        self._write_outcome = (result.written, self._write_outcome[1])
+
+    @Slot(str)
+    def _on_write_failed(self, reason: str) -> None:
+        logger.error("手動GPS付与の書き込みエラー: %s", reason)
+
+    @Slot()
+    def _on_writer_finished(self) -> None:
+        self.writer = None
+        self._on_write_finished(*self._write_outcome)
 
     @Slot(int, int)
     def _on_write_finished(self, success: int, total: int) -> None:
@@ -364,5 +392,5 @@ class ManualGpsPanel(QWidget):
     def shutdown(self) -> None:
         """アプリを閉じるとき: 読み込みを止め、書き込みは終わるまで待つ。"""
         self.stop_loading()
-        if self.writer and self.writer.isRunning():
-            self.writer.wait()
+        if self.writer is not None:
+            self.writer.wait(10 * 60 * 1000)
