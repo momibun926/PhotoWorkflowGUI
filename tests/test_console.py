@@ -6,7 +6,7 @@ from unittest import mock
 
 import pytest
 
-from photoworkflow_gui.core import console, logging_config
+from photoworkflow_gui.core import console, logging_config, terminal
 
 
 class _Screen:
@@ -33,7 +33,7 @@ def screen(monkeypatch, capsys):
     """画面（対話端末）に表示したものとして扱い、出力を記録する。"""
     # pytest は出力を横取りしていて対話端末ではないため、上書き表示になるよう per_file_mode を差し替える
     monkeypatch.setattr(console, "per_file_mode", lambda: console._per_file)
-    monkeypatch.setattr(console, "_terminal_width", lambda: 100)
+    monkeypatch.setattr(terminal, "terminal_width", lambda: 100)
     console.configure(per_file=False)
     yield _Screen(capsys)
     console.configure(per_file=False)
@@ -68,7 +68,7 @@ def test_overwrite_line_shows_current_file(screen):
 
 
 def test_overwrite_line_fits_terminal_width(screen, monkeypatch):
-    monkeypatch.setattr(console, "_terminal_width", lambda: 50)
+    monkeypatch.setattr(terminal, "terminal_width", lambda: 50)
     p = console.Progress("フレームを付与", 1)
     p.item("とても長いファイル名" * 5 + ".jpg")
     assert console.display_width(screen.getvalue().split("\r")[-1].rstrip()) <= 49
@@ -110,7 +110,7 @@ def test_remaining_time(screen):
     p.started = 0
     p.current = 4
     with mock.patch("photoworkflow_gui.core.console.time.monotonic", return_value=5):
-        assert p._remaining() == "残り 約8秒"  # 4枚に5秒 → 残り6枚は約7.5秒
+        assert p.remaining() == "残り 約8秒"  # 4枚に5秒 → 残り6枚は約7.5秒
 
 
 @pytest.mark.parametrize("seconds, text", [(0.4, "0秒"), (59, "59秒"), (65, "1分05秒"), (3720, "1時間02分")])
@@ -251,7 +251,7 @@ def test_progress_bar_colors_and_width(screen, color):
     p.item("a.jpg")
     # 色のコードの分だけ行の幅を多く数えない（上書きで消す幅が正しい）
     drawn_line = console.strip_color(screen.getvalue().split("\r")[-1])
-    assert p._drawn == console.display_width(drawn_line.rstrip())
+    assert p.view._drawn == console.display_width(drawn_line.rstrip())
     p.item("b.jpg", "失敗", problem=True)
     p.finish()
     out = screen.getvalue()
@@ -307,3 +307,43 @@ def test_no_color_codes_without_color(screen, color):
     with console.Progress("JPEG をコピー", 1) as p:
         p.item("a.jpg")
     assert "\033[" not in screen.getvalue()
+
+
+# ---- ターミナルへの表示は terminal.py に（M） ----
+def test_console_does_not_print_by_itself():
+    """console は表示の中身を決めるだけで、ターミナルへの出力は terminal.py が受け持つ。"""
+    import inspect
+
+    assert "print(" not in inspect.getsource(console)
+
+
+def test_progress_with_sink_does_not_touch_the_terminal(capsys):
+    from photoworkflow_gui.core.terminal import ProgressView
+
+    class Recorder:
+        def __init__(self):
+            self.events = []
+
+        def line(self, text):
+            self.events.append(("line", console.strip_color(text)))
+
+        def progress(self, label, current, total, name):
+            self.events.append(("progress", label, current, total, name))
+
+        def progress_end(self, label):
+            self.events.append(("end", label))
+
+    sink = Recorder()
+    console.set_sink(sink)
+    try:
+        with console.Progress("JPEG をコピー", 2) as progress:
+            assert not isinstance(progress.view, ProgressView)
+            progress.item("a.jpg")
+            progress.item("b.jpg", "失敗", problem=True)
+    finally:
+        console.set_sink(None)
+    assert capsys.readouterr().out == ""
+    assert sink.events[0] == ("progress", "JPEG をコピー", 1, 2, "a.jpg")
+    assert ("line", "  [警告] b.jpg: 失敗") in sink.events
+    assert sink.events[-1] == ("end", "JPEG をコピー")
+    assert any(e[0] == "line" and "2/2 件 完了" in e[1] and "要確認 1 件" in e[1] for e in sink.events)
