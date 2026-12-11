@@ -26,28 +26,14 @@ from PySide6.QtWidgets import (
 )
 
 from photoworkflow_gui import __version__
+from photoworkflow_gui.application.session import AppSession
 from photoworkflow_gui.core.config_manager import ConfigManager
 from photoworkflow_gui.core.folder_flow import FlowValues, build_flow_values
 from photoworkflow_gui.core.events import (
-    CopyResult, ExifExportResult, FrameResult, GpsTagResult, GpxImportResult, Level, StepResult,
-)
-from photoworkflow_gui.core.presets import (
-    Preset,
-    PresetStore,
+    CopyResult, ExifExportResult, FrameResult, GpsTagResult, GpxImportResult, Level, ManualGpsResult, StepResult,
 )
 from photoworkflow_gui.core.steps import STEPS, StepInfo, step_by_key
-from photoworkflow_gui.core.workflow import (
-    EXIF_TSV_NAME,
-    ConfigError,
-    GpsSummary,
-    cannot_run_reason,
-    config_value,
-    context_from_config,
-    gps_summary,
-    gpx_summary,
-    load_config,
-    with_overrides,
-)
+from photoworkflow_gui.core.workflow import EXIF_TSV_NAME, GpsSummary, gps_summary, gpx_summary
 from photoworkflow_gui.ui.background import BackgroundTask
 from photoworkflow_gui.ui.folder_flow import FolderFlowDialog
 from photoworkflow_gui.ui.frame_preview import FramePreviewDialog
@@ -84,15 +70,10 @@ class MainWindow(CardsMixin, PresetsMixin, QMainWindow):
         self.setWindowTitle(f"写真整理ワークフロー {__version__}")
         self.resize(1280, 960)
 
-        self.config: Optional[ConfigManager] = None
-        self.config_error: Optional[str] = None
-        self.store: Optional[PresetStore] = None
-        self.current_preset: Optional[Preset] = None
+        #: アプリの状態（設定・保存した設定・結果）と判断。画面はこれを描くだけにする
+        self.session = AppSession()
         self.cards: Dict[str, StepCard] = {}
         self._running_key: Optional[str] = None
-        #: 最後に実行したときの、ステップごとの結果（key → StepResult）
-        self.results: Dict[str, StepResult] = {}
-        self._map_written = 0
         self._scan_task: Optional[BackgroundTask] = None
         self._scan_pending = False
         self.map_window = None  # 3「地図で開く」で初めて作る
@@ -254,22 +235,36 @@ class MainWindow(CardsMixin, PresetsMixin, QMainWindow):
         card.set_expanded(True)
         QTimer.singleShot(0, lambda: self.scroll.ensureWidgetVisible(card, 0, 40))
 
+    # ---- 状態は session が持つ（読み取り用の近道） ----
+    @property
+    def config(self) -> Optional[ConfigManager]:
+        return self.session.config
+
+    @property
+    def config_error(self) -> Optional[str]:
+        return self.session.config_error
+
+    @property
+    def current_preset(self):
+        return self.session.current_preset
+
+    @property
+    def results(self) -> Dict[str, StepResult]:
+        return self.session.results
+
     def _load_saved_values(self) -> None:
         """カードの欄に「保存した値」を入れる。config.json の値に、選んでいる設定の値を重ねる。"""
         if self.config is None:
             return
-        preset_values = self.current_preset.values if self.current_preset else {}
         for key, card in self.cards.items():
-            values = {f.key: config_value(self.config, f.key) for f in card.fields if f.key}
-            values.update(preset_values.get(key, {}))
-            card.load_fields(values)
+            card.load_fields(self.session.saved_values(key, [f.key for f in card.fields if f.key]))
         self._on_fields_changed()
 
     # ------------------------------------------------------------------
     # 設定
     # ------------------------------------------------------------------
     def _config_path(self) -> Optional[Path]:
-        return Path(self.config.config_path) if self.config is not None else None
+        return self.session.config_path
 
     @Slot()
     def _choose_config(self) -> None:
@@ -282,17 +277,11 @@ class MainWindow(CardsMixin, PresetsMixin, QMainWindow):
         """config.json を読み、カードの欄に値を入れる。読めなければ理由をログ欄に出す。"""
         if self.runner.is_running():
             return False
-        try:
-            self.config = load_config(config_path)
-            self.config_error = None
+        if self.session.load_config(config_path):
             self.log_panel.add(f"設定ファイルを読みました: {self.config.config_path}")
-            logger.info("設定ファイルを読み込み: %s", self.config.config_path)
-        except ConfigError as e:
-            self.config = None
-            self.config_error = str(e)
-            self.log_panel.add(f"[エラー] {e}", ERROR)
-            logger.warning("設定読み込みエラー: %s", e, extra={"shown_on_screen": True})
-        self._open_preset_store()
+        else:
+            self.log_panel.add(f"[エラー] {self.config_error}", ERROR)
+        self._announce_startup_preset()
         self._build_cards()
         self.refresh_summaries()
         self._update_controls()
@@ -349,8 +338,8 @@ class MainWindow(CardsMixin, PresetsMixin, QMainWindow):
         folder = Path(card.overrides().get("directories.from_camera") or "")
         gpx = gpx_summary(folder, self.config) if str(folder) not in ("", ".") else None
         if gpx is not None:
-            last = self.results.get("gpx_import")
-            new = last.new if isinstance(last, GpxImportResult) else None
+            last = self.session.last_result("gpx_import", GpxImportResult)
+            new = last.new if last is not None else None
             card.set_kv("files", f"{gpx.count} 件" + (f"（新規 {new}）" if new is not None else ""))
             card.set_kv("latest", gpx.latest_name or "–")
             card.set_kv("date", gpx.latest_date or "–")
@@ -403,14 +392,8 @@ class MainWindow(CardsMixin, PresetsMixin, QMainWindow):
     # ------------------------------------------------------------------
     def _card_context(self, key: str):
         """カードの欄の値で実行の状態を作る。作れなければ (None, 理由)。"""
-        if self.config is None:
-            return None, self.config_error or "設定ファイルが読めていません。"
-        card = self.cards[key]
-        try:
-            ctx = context_from_config(with_overrides(self.config, card.overrides()))
-        except ConfigError as e:
-            return None, str(e)
-        return ctx, cannot_run_reason(ctx, card.step)
+        check = self.session.check(key, self.cards[key].overrides())
+        return check.context, check.reason
 
     def run_step(self, key: str) -> bool:
         """カードの「実行」。3 は地図のウィンドウを開く。始められなければ False。"""
@@ -438,9 +421,9 @@ class MainWindow(CardsMixin, PresetsMixin, QMainWindow):
 
     @Slot(int, int)
     def _on_gps_written(self, success: int, total: int) -> None:
-        self._map_written += success
+        written = self.session.record_manual_gps(ManualGpsResult(written=success, failed=total - success))
         card = self.cards["manual_gps"]
-        card.set_kv("tagged", _n(self._map_written))
+        card.set_kv("tagged", _n(written))
         card.set_state("done" if success == total else "attention", datetime.now().strftime("%H:%M"))
         level = INFO if success == total else WARNING
         self.log_panel.add(f"[3] 手動GPS情報付与　{total} 枚中 {success} 枚に位置情報を書き込みました", level)
@@ -484,8 +467,7 @@ class MainWindow(CardsMixin, PresetsMixin, QMainWindow):
         self._running_key = None
         card = self.cards[step.key]
         result = self._last_result
-        if result is not None:
-            self.results[step.key] = result
+        self.session.record_result(step.key, result)
         state, detail, level = self._apply_result(card, result, ok)
         card.set_state(state, datetime.now().strftime("%H:%M"))
         word = {"done": "完了", "attention": "完了（要確認あり）", "failed": "失敗"}[state]
@@ -542,7 +524,7 @@ class MainWindow(CardsMixin, PresetsMixin, QMainWindow):
         self.flow_button.setEnabled(has_config)
         for key, card in self.cards.items():
             if self.config is None:
-                reason = self.config_error or "設定ファイルが読めていません。"
+                reason = self.session.unavailable_reason()
             elif card.state == "running":
                 reason = None
             else:

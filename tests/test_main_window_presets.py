@@ -5,7 +5,7 @@ import json
 from test_main_window import _write_config
 
 from photoworkflow_gui.core.presets import Preset, PresetStore
-from photoworkflow_gui.ui.main_presets import CONFIG_ITEM
+from photoworkflow_gui.application.session import CONFIG_ITEM
 from photoworkflow_gui.ui.main_window import MainWindow
 from photoworkflow_gui.ui.preset_dialogs import SaveDialog
 
