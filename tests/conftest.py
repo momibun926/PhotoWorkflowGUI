@@ -19,6 +19,8 @@ os.environ.setdefault("QTWEBENGINE_CHROMIUM_FLAGS", "--no-sandbox --disable-gpu"
 import PySide6.QtWebEngineWidgets  # noqa: E402,F401  QApplication を作る前に読み込む必要がある
 
 ROOT = Path(__file__).resolve().parent.parent
+FRAMES = ROOT / "frames"  # 同梱のフレーム（利用者が好みで変えてよい）
+FIXTURES = ROOT / "tests" / "fixtures"  # テスト用に固定したフレーム
 sys.path.insert(0, str(ROOT))
 
 EXIFTOOL = shutil.which("exiftool") or shutil.which("exiftool.exe")
@@ -37,7 +39,7 @@ def make_config(tmp_path):
                 "from_camera": str(tmp_path / "from_camera"),
                 "to_note": str(tmp_path / "to_note"),
             },
-            "external_tools": {"exiftool": EXIFTOOL or "exiftool", "flame_config": str(ROOT / "standard.yaml")},
+            "external_tools": {"exiftool": EXIFTOOL or "exiftool", "flame_config": str(FIXTURES / "standard.yaml")},
         }
         data.update(extra)
         path = tmp_path / "config.json"

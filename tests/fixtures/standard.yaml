@@ -1,0 +1,142 @@
+# フレーム付与処理（modules/frame_processor.py）の拡張設定サンプル。
+# standard.yaml / black.yaml の書き方はそのまま使えます。このファイルは
+# 新しく追加した「余白・キャンバス」「文字のレイアウト」「ロゴ」の設定例です。
+#
+# 長さの指定ルール（canvas.margins / layout.line_spacing / logo.offset_x など共通）:
+#   - 数値（例: 0.02）   … 写真の長辺に対する比率（画像サイズが変わっても見た目が揃う）
+#   - 文字列（例: "80px"）… ピクセル数で直接指定
+
+# フォント設定（各行の font: で "bold" / "regular" のようにキー名で参照できる。
+# 好きな名前のリストを追加してもよい: 例 mono: ["fonts/xxx.ttf"]）
+fonts:
+  size_type: "ratio"
+  bold:
+    - "fonts/Rubik-Regular.ttf"
+    - "arialbd.ttf"
+  regular:
+    - "fonts/Rubik-Light.ttf"
+    - "arial.ttf"
+
+# 色設定（各行の color: で "main" / "sub" のようにキー名で参照できる。HEX直接指定も可）
+colors:
+  bg: "#FFFFFF"
+  main: "#1A1A1A"
+  sub: "#777777"
+  accent: "#B08D57"
+
+# 焦点距離
+focal_length:
+  # 文字の行の {focal_length_text} は「35mm」「35mm (52.5mm)」のような単位付きの焦点距離になる
+  # 実焦点距離のあとに35mm換算を ( ) で付けるか:
+  #   crop  : 35mmより小さいセンサー（Nikon DX など）のときだけ付ける。FX は付けない（換算値 ÷ 実焦点距離で自動判定）
+  #   always: 換算値があれば常に付ける / never: 付けない
+  show_equivalent: "crop"
+  equivalent_format: "{focal_length}mm ({focal_length_35mm}mm)"
+  # このメーカー名を含む写真は、換算値だけを表示する（例: ["google"] にすると Pixel は「24mm」だけ）
+  # 空なら、スマホも Nikon DX と同じく「4.53mm (24mm)」になる
+  equivalent_35mm: []
+
+# 文字・ロゴ・余白の大きさの基準
+scaling:
+  # long_side: 写真の長辺に対する比率（従来）
+  # display  : note などに貼ったとき、縦写真の文字・ロゴ・余白が横写真と同じ大きさに見えるよう自動調整
+  basis: "display"
+  # display のときの表示枠（幅:高さ）。note は縦長の画像を 18:25 の枠に収めて表示する。null なら幅だけで合わせる
+  display_box: "18:28"
+
+# 余白・キャンバス
+canvas:
+  # 上下左右の余白を個別に指定（ratios.side_margin / bottom_margin より優先）
+  margins:
+    top: 0.01
+    bottom: 0.14
+    left: 0.01
+    right: 0.01
+  # キャンバス全体の比率（"幅:高さ"）。足りない分の余白が自動で追加される。不要なら削除か null
+  aspect_ratio: null
+  # 縦長写真だけ別の比率にしたい場合（省略すると aspect_ratio を使用）
+  aspect_ratio_portrait: null
+  # 高さを足すときの配分: center（上下均等）/ bottom（すべて下へ＝文字エリアが広がる）/ top
+  aspect_fill: "center"
+
+# 文字のレイアウト
+layout:
+  # 文字を置くエリア: bottom（下余白、既定）/ top（上余白）
+  text_area: "bottom"
+  # 全行共通の揃え: left / center / right（各行の align: で個別に上書き可）
+  align: "left"
+  # 揃えの基準: image（写真の左右端、既定）/ canvas（キャンバスの左右端）
+  align_to: "image"
+  # left / right 揃えのときの基準端からの距離
+  padding_x: 0.10
+  # 縦位置: padding（top_padding_ratio で指定、既定）/ center（文字ブロックを文字エリアの中央に）
+  vertical_align: "center"
+  top_padding_ratio: 0.20     # vertical_align: padding のときに使用
+  y_offset: 0                 # 文字ブロック全体を上下にずらす（+で下へ）
+  # 行の上端から次の行の上端までの距離（比率 or "px"）。旧来の line_spacing_px も引き続き使用可
+  line_spacing: 0.028
+
+  # 行の定義（何行でも可）。lines を書いた場合は top / bottom は使われない
+  #   text    : テンプレート（{camera} {lens} {focal_length} {f_number} {shutter} {iso}
+  #             {exposure_bias} {exposure_mode} {picture_control} {white_balance} {color_temperature}
+  #             {style}（仕上げの設定。Nikon はピクチャーコントロール、それ以外は「撮影シーン (撮影処理)」例: Standard (HDR+)）
+  #             {scene} {processing} {make} {focal_length_35mm} {focal_length_text}）
+  #   font    : fonts のキー名、フォントのパス、またはパスのリスト
+  #   size    : 比率（size_type: ratio のとき）または "40px"
+  #   color   : colors のキー名、または "#RRGGBB"
+  #   align   : この行だけ揃えを変える（省略時は layout.align）
+  #   spacing : 前の行の上端からの距離（省略時は layout.line_spacing）
+  lines:
+    - text: "{camera}  {lens}"
+      font: "bold"
+      size: 0.023
+      color: "main"
+    - text: "{focal_length_text}     f/{f_number}     {shutter}s     ISO {iso}     {exposure_bias}EV"
+      font: "regular"
+      size: 0.016
+      color: "sub"
+      spacing: 0.030
+    - text: "MODE: {exposure_mode}     WB: {white_balance}      Style: {style}"
+      font: "regular"
+      size: 0.015
+      color: "sub"
+      spacing: 0.022
+
+# ロゴ
+logo:
+  enabled: true
+  # メーカーごとに自動で切り替える。ロゴは dir のフォルダに置く（このYAMLのフォルダ → main.py のフォルダの順に探す）
+  # makers の「キー」が EXIF のメーカー名（Make）に含まれていれば、そのファイルを使う
+  # makers に無いメーカーは「メーカー名の最初の単語.png」を自動で探す（"FUJIFILM" → fujifilm.png）
+  dir: "logos"
+  makers:
+    nikon: "nikon.png"            # NIKON CORPORATION
+    google: "google.png"          # Google（Pixel）
+    # ロゴごとに大きさや位置を変えたいときは、file と一緒に書く（その項目だけ下の設定より優先）
+    # google:
+    #   file: "google.png"
+    #   height_font_ratio: 1.8
+  # fallback: "default.png"       # どのメーカーにも当たらないときのロゴ（省略するとロゴなし）
+  # path: "nikon_logo.png"        # dir を書かない場合は、この1枚を全写真に使う（従来の方式）
+  # 大きさ: height（比率 or "px"）を書くとそれを優先。なければ「1行目の文字サイズ × height_font_ratio」
+  height_font_ratio: 2.3
+  # height: 0.04
+  # 横位置: left / center / right（写真の端が基準）/ text_left / text_right（文字ブロックの隣）
+  position: "left"
+  # 縦位置（文字エリア内）: bottom / center / top / text（文字ブロックの中央）
+  # 省略時は left/center/right なら bottom、text_left/text_right なら text
+  vertical: "center"
+  offset_x: 0.02                    # 基準からの横方向のずれ（right のときは右端から内側へ）
+  offset_y: 0                    # 縦方向のずれ（bottom のときは下端から上へ）
+  gap: 0.01                      # text_left / text_right のときの文字との間隔
+  opacity: 1.0                   # 不透明度（0.0〜1.0）
+  # 座標で直接指定する場合（キャンバス左上からロゴ左上までの距離。比率 or "px"）
+  # 指定すると position / vertical / offset より優先。片方だけの指定も可
+  # left: 
+  # top: 0.02
+
+# 出力設定
+output:
+  prefix: "Frame_"
+  dir_name: "processed_photos_standard"
+  quality: 100

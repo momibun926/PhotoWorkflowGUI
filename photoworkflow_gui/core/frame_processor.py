@@ -1138,7 +1138,7 @@ if __name__ == "__main__":
         sys.exit(1)
 
     input_path = Path(sys.argv[1]).resolve()
-    conf_path = Path(sys.argv[2]).resolve() if len(sys.argv) > 2 else APP_DIR / "standard.yaml"
+    conf_path = Path(sys.argv[2]).resolve() if len(sys.argv) > 2 else APP_DIR / "frames" / "standard.yaml"
 
     try:
         cli_events = _ConsoleFrameEvents()

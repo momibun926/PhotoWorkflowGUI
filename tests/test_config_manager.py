@@ -60,7 +60,7 @@ def test_resolve_path(tmp_path, make_config, monkeypatch):
     monkeypatch.chdir(other)
     (tmp_path / "mine.yaml").write_text("x", encoding="utf-8")
     assert config.resolve_path("mine.yaml") == tmp_path / "mine.yaml"
-    assert config.resolve_path("standard.yaml") == APP_DIR / "standard.yaml"
+    assert config.resolve_path("README.md") == APP_DIR / "README.md"
 
 
 @pytest.mark.parametrize("value, expected", [
@@ -116,9 +116,9 @@ def test_copy_targets_legacy(make_config, tmp_path):
     assert config.get_copy_targets() == [{"name": "to_amazon_jpeg", "path": str(tmp_path / "amz")}]
 
 
-@pytest.mark.parametrize("name", ["standard.yaml", "black.yaml", "custom_example.yaml"])
+@pytest.mark.parametrize("name", ["standard.yaml", "black.yaml", "top_bottom.yaml", "custom_example.yaml"])
 def test_bundled_yaml_files_are_valid(name):
-    assert YamlConfigManager(ROOT / name).get("output.dir_name")
+    assert YamlConfigManager(ROOT / "frames" / name).get("output.dir_name")
 
 
 @pytest.mark.parametrize("patch, message", [
@@ -129,7 +129,7 @@ def test_bundled_yaml_files_are_valid(name):
 def test_yaml_validation_errors(tmp_path, patch, message):
     import yaml
 
-    data = yaml.safe_load((ROOT / "standard.yaml").read_text(encoding="utf-8"))
+    data = yaml.safe_load((ROOT / "tests" / "fixtures" / "standard.yaml").read_text(encoding="utf-8"))
     for key, value in patch.items():
         if key == "output":
             data[key] = value
@@ -150,3 +150,37 @@ def test_display_color_valid(make_config, value):
 def test_display_color_invalid(make_config, value):
     with pytest.raises(ValueError, match="display.color"):
         make_config(display={"color": value})
+
+
+def test_resolve_frame(tmp_path, make_config, monkeypatch):
+    """フレームはファイル名だけでも frames/ から見つかり、config.json の横のものが先に選ばれる。"""
+    config = make_config()
+    monkeypatch.chdir(tmp_path)
+    assert config.resolve_frame("standard.yaml") == APP_DIR / "frames" / "standard.yaml"
+    assert config.resolve_frame("frames/black.yaml") == APP_DIR / "frames" / "black.yaml"
+    (tmp_path / "standard.yaml").write_text("x", encoding="utf-8")
+    assert config.resolve_frame("standard.yaml") == tmp_path / "standard.yaml"
+    # 改名前の名前で保存した設定もそのまま動く
+    assert config.resolve_frame("black_top_bottom.yaml") == APP_DIR / "frames" / "top_bottom.yaml"
+    # 見つからないときは frames/ からのパス（エラーにフルパスが出る）
+    assert config.resolve_frame("nothing.yaml") == APP_DIR / "frames" / "nothing.yaml"
+    absolute = tmp_path / "abs.yaml"
+    assert config.resolve_frame(str(absolute)) == absolute
+
+
+def test_frame_catalog_lists_only_frames_folder(tmp_path):
+    from photoworkflow_gui.core.frame_catalog import FrameCatalog
+
+    (tmp_path / "frames").mkdir()
+    (tmp_path / "frames" / "my_frame.yaml").write_text("x", encoding="utf-8")
+    (tmp_path / "other.yaml").write_text("x", encoding="utf-8")  # フレーム以外の YAML は混ざらない
+    catalog = FrameCatalog(tmp_path / "frames", tmp_path)
+    assert catalog.options() == [("My Frame（my_frame.yaml）", "my_frame.yaml")]
+    assert FrameCatalog(tmp_path / "none", tmp_path).options() == []
+
+
+def test_bundled_frames_are_listed():
+    from photoworkflow_gui.core.frame_catalog import FrameCatalog
+
+    values = [value for _, value in FrameCatalog().options()]
+    assert values == ["black.yaml", "custom_example.yaml", "standard.yaml", "top_bottom.yaml"]

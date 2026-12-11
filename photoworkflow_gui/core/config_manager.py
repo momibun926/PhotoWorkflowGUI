@@ -202,6 +202,16 @@ class ConfigManager(_ConfigFile):
         """
         return resolve_relative_path(value, [self.config_path.resolve().parent, APP_DIR])
 
+    def resolve_frame(self, value: Any) -> Path:
+        """フレームのレイアウト設定（external_tools.flame_config の値）のパスを解決する。
+
+        config.json のあるフォルダ → アプリの frames/ → アプリのフォルダの順に探す
+        （詳しくは frame_catalog.FrameCatalog.resolve）。
+        """
+        from .frame_catalog import FrameCatalog
+
+        return FrameCatalog().resolve(value, [self.config_path.resolve().parent])
+
     def get_directory(self, dir_key: str) -> Path:
         """directories.<dir_key> を Path で返す。
 

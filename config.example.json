@@ -14,7 +14,7 @@
     }
   ],
   "external_tools": {
-    "_comment_flame_config": "フレーム付与のレイアウト設定（standard.yaml / black.yaml など）。相対パスは config.json のあるフォルダ → main.py のあるフォルダの順に探す",
+    "_comment_flame_config": "フレーム付与のレイアウト設定（standard.yaml / black.yaml など）。ファイル名だけなら config.json のあるフォルダ → アプリの frames/ フォルダの順に探す",
     "flame_config": "standard.yaml",
     "_comment_exiftool": "exiftool の実行ファイルのフルパス",
     "exiftool": "C:\\Tools\\exiftool\\exiftool.exe"

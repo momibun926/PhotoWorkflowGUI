@@ -4,13 +4,14 @@ from pathlib import Path
 from unittest import mock
 
 import pytest
-from PIL import Image, ImageCms, ImageDraw
+from PIL import Image, ImageCms, ImageColor, ImageDraw
 
-from conftest import ROOT, requires_exiftool, write_jpeg
+from conftest import FIXTURES, FRAMES, ROOT, requires_exiftool, write_jpeg
 from photoworkflow_gui.core.exiftool_client import path_key
 from photoworkflow_gui.core.frame_processor import ImageProcessor
 
-STANDARD = ROOT / "standard.yaml"
+# 描画のテストは利用者が好みで変える frames/ ではなく、tests/fixtures/ の固定したコピーを使う
+STANDARD = FIXTURES / "standard.yaml"
 
 
 @pytest.fixture
@@ -78,7 +79,7 @@ def test_fonts_and_logo_resolved_from_other_folder(tmp_path, monkeypatch, proces
     fonts = processor._resolve_font_list("bold")
     assert fonts[0] == str(ROOT / "fonts" / "Rubik-Regular.ttf")
     assert fonts[1] == "arialbd.ttf"  # 見つからないものは OS のフォント名としてそのまま渡す
-    assert processor._resolve_path("nikon_logo.png") == ROOT / "nikon_logo.png"
+    assert processor._resolve_path("nikon_logo.png") == FIXTURES / "nikon_logo.png"
 
 
 def test_font_fallback_warns_once(processor, caplog):
@@ -94,9 +95,9 @@ def test_font_not_found(processor):
         processor._get_font(["no-such-font-1.ttf", "no-such-font-2.ttf"], 20)
 
 
-@pytest.mark.parametrize("yaml_name", ["standard.yaml", "black.yaml", "custom_example.yaml"])
+@pytest.mark.parametrize("yaml_name", ["standard.yaml", "black.yaml", "top_bottom.yaml", "custom_example.yaml"])
 def test_render_each_bundled_layout(tmp_path, sample_meta, yaml_name):
-    p = ImageProcessor(ROOT / yaml_name)
+    p = ImageProcessor(FRAMES / yaml_name)
     src = write_jpeg(tmp_path / "p.jpg", size=(1500, 1000))
     out = p.render(src, sample_meta)
     assert out.parent == tmp_path / p.config.output.dir_name
@@ -292,7 +293,7 @@ def _shown_scale(p, w, h, box=0.8):
 
 def test_scale_reference_default_is_long_side():
     """scaling を書いていない YAML（black.yaml）は従来どおり長辺が基準。"""
-    p = ImageProcessor(ROOT / "black.yaml")
+    p = ImageProcessor(FIXTURES / "black.yaml")
     assert p._scale_reference(4000, 6000) == 6000
     assert p._scale_reference(6000, 4000) == 6000
 
@@ -553,8 +554,8 @@ def test_focal_length_show_equivalent_validation(tmp_path):
         ImageProcessor(path)
 
 
-# ---- 上下に撮影データを載せるフレーム（black_top_bottom.yaml / layout.blocks） ----
-TOP_BOTTOM = ROOT / "black_top_bottom.yaml"
+# ---- 上下に撮影データを載せるフレーム（top_bottom.yaml / layout.blocks） ----
+TOP_BOTTOM = FIXTURES / "top_bottom.yaml"
 
 
 def _tb_meta(**extra):
@@ -567,9 +568,13 @@ def _tb_meta(**extra):
     return PhotoMetadata(**base)
 
 
-def _bright_pixels(img, box):
-    region = img.crop(box).convert("L")
-    return sum(region.point(lambda v: 255 if v > 128 else 0).histogram()[255:])
+def _ink_pixels(img, box, bg):
+    """box の中で、フレームの色 bg と見分けがつく点（文字・アイコン）の数。配色を変えても数えられる。"""
+    from PIL import ImageChops
+
+    region = img.crop(box)
+    diff = ImageChops.difference(region, Image.new("RGB", region.size, bg)).convert("L")
+    return sum(diff.point(lambda v: 255 if v > 64 else 0).histogram()[255:])
 
 
 def test_top_bottom_layout_draws_top_and_bottom_text():
@@ -577,13 +582,14 @@ def test_top_bottom_layout_draws_top_and_bottom_text():
     img = p.compose(Image.new("RGB", (1500, 1000), (128, 128, 128)), _tb_meta(location="Chiba, Choshi"))
     w, h = img.size
     m = p._compute_margins(1500, 1000, p._scale_reference(1500, 1000))
-    assert img.getpixel((2, 2)) == (0, 0, 0)  # 黒いフレーム
+    bg = ImageColor.getrgb(p.config.colors.bg)
+    assert img.getpixel((2, 2)) == bg  # フレームの色（YAML の colors.bg）
     # 上の余白の左右（カメラ名・レンズ名）
-    assert _bright_pixels(img, (0, 0, w // 3, m["top"])) > 0
-    assert _bright_pixels(img, (w * 2 // 3, 0, w, m["top"])) > 0
+    assert _ink_pixels(img, (0, 0, w // 3, m["top"]), bg) > 0
+    assert _ink_pixels(img, (w * 2 // 3, 0, w, m["top"]), bg) > 0
     # 下の余白の左右（撮影データ・地名と撮影日）
-    assert _bright_pixels(img, (0, h - m["bottom"], w // 2, h)) > 0
-    assert _bright_pixels(img, (w * 2 // 3, h - m["bottom"], w, h)) > 0
+    assert _ink_pixels(img, (0, h - m["bottom"], w // 2, h), bg) > 0
+    assert _ink_pixels(img, (w * 2 // 3, h - m["bottom"], w, h), bg) > 0
 
 
 def test_top_bottom_layout_without_gps_hides_location_and_icon():
@@ -593,8 +599,9 @@ def test_top_bottom_layout_without_gps_hides_location_and_icon():
     without = p.compose(src, _tb_meta())
     w, h = without.size
     bottom = (w * 2 // 3, h - 150, w, h)
-    # 地名とアイコンが無い分だけ明るい点が減り、撮影日は残る
-    assert 0 < _bright_pixels(without, bottom) < _bright_pixels(with_gps, bottom)
+    bg = ImageColor.getrgb(p.config.colors.bg)
+    # 地名とアイコンが無い分だけ文字の点が減り、撮影日は残る
+    assert 0 < _ink_pixels(without, bottom, bg) < _ink_pixels(with_gps, bottom, bg)
 
 
 @pytest.mark.parametrize("raw, fmt, expected", [

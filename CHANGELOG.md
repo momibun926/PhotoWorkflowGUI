@@ -2,7 +2,10 @@
 
 ## 未リリース
 
-- フレーム「Black Top Bottom」（`black_top_bottom.yaml`）を追加。黒いフレームの上にカメラ名・レンズ名、下に撮影データ2行と、位置のアイコン・撮影地（GPS から調べたおおよその地名）・撮影日を載せる
+- フレームの YAML を `frames/` フォルダへ移動。選択肢は `frames/` の YAML だけになり、フレーム以外の YAML が混ざらなくなった。`config.json` や保存した設定はファイル名だけ（`standard.yaml`）のままで動く
+- フレーム「Black Top Bottom」を「Top Bottom」（`top_bottom.yaml`）に改名。`black_top_bottom.yaml` と書いた設定もそのまま動く
+- テストは `tests/fixtures/` に固定したフレームを使い、`frames/` の配色などを変えてもテストが落ちないようにした
+- フレーム「Top Bottom」（`top_bottom.yaml`）を追加。フレームの上にカメラ名・レンズ名、下に撮影データ2行と、位置のアイコン・撮影地（GPS から調べたおおよその地名）・撮影日を載せる
 - フレームの YAML に `layout.blocks`（上下の余白の左右に文字のまとまりを置く）、`{date}`（撮影日）、`{location}`（撮影地）を追加
 
 ## 1.0.0（2026-12-06）
