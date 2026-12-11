@@ -151,6 +151,7 @@ PhotoWorkflowGUI/
 ├─ frames/                  フレームのレイアウト設定（standard.yaml など）。ここにある YAML が選択肢になる
 ├─ config.example.json      config.json の雛形
 ├─ tools/update_map_libs.py 地図ライブラリ（Leaflet など）の版を上げる
+├─ tools/update_frame_references.py フレームの見た目の比較テストの見本画像を作り直す
 ├─ requirements.txt         実行に必要なパッケージ
 ├─ requirements-dev.txt     開発・テスト用のパッケージ
 └─ pyproject.toml           プロジェクト情報と pytest の設定
