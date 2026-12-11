@@ -1,13 +1,17 @@
 """画面の色と共通のスタイル。
 
-配色は基本の配色（BASE）と、配色ごとの違い（THEMES）で書き、環境変数 PHOTOWORKFLOW_THEME で選ぶ（既定は classic）。
+配色は基本の配色（BASE）と、配色ごとの違い（THEMES）で書く。起動時の配色は環境変数 PHOTOWORKFLOW_THEME、
+なければメニュー「表示 > 配色」で選んで覚えた配色（既定は classic）。実行中は set_theme() で切り替え、
+個別に色を設定している画面は notifier.changed を受けて塗り直す。
 色はここで決め、ほかのファイルには直接書かない（tests/test_theme.py で確かめる）。
 状態は 完了=緑・要確認=黄・未実行=灰・失敗=赤 のバッジで出す。
 """
 
 import os
 from pathlib import Path
+from typing import Optional
 
+from PySide6.QtCore import QObject, Signal
 from PySide6.QtGui import QColor
 
 #: 基本の配色（classic）。どの配色もこの全部のキーを持つ。値は色（#rrggbb）か、(文字色, 背景色)
@@ -108,50 +112,54 @@ def palette(name: str) -> dict:
 PALETTES = {name: palette(name) for name in THEMES}
 
 DEFAULT_THEME = "classic"
-THEME_NAME = os.environ.get("PHOTOWORKFLOW_THEME", DEFAULT_THEME)
-if THEME_NAME not in PALETTES:
-    THEME_NAME = DEFAULT_THEME
-P = dict(PALETTES[THEME_NAME])
+#: 配色の表示名（メニューに出す）
+THEME_LABELS = {"classic": "Classic（白と青）", "indigo": "Indigo", "teal": "Teal", "dark": "Dark",
+                "terracotta": "Terracotta"}
+#: 起動時の配色を決める環境変数（メニューで選んだ配色より優先する）
+THEME_ENV = "PHOTOWORKFLOW_THEME"
 
-INK = QColor(P["INK"])
-MUTE = QColor(P["MUTE"])
-SUBTLE = QColor(P["SUBTLE"])
-LINE = QColor(P["LINE"])
-FIELD_LINE = QColor(P["FIELD_LINE"])
-BG = QColor(P["BG"])
-PAGE = QColor(P["PAGE"])
-CARD = QColor(P["CARD"])
-SIDE = QColor(P["SIDE"])
-ACCENT = QColor(P["ACCENT"])  # 操作の色
-ACCENT_DARK = QColor(P["ACCENT_DARK"])
-ACCENT_SOFT = QColor(P["ACCENT_SOFT"])
-ACCENT_TEXT = QColor(P["ACCENT_TEXT"])
-RED = QColor(P["RED"])
-CHANGED_BG = QColor(P["CHANGED_BG"])
-CHANGED_LINE = QColor(P["CHANGED_LINE"])
-LOG_BG = QColor(P["LOG_BG"])
-LOG_TEXT = QColor(P["LOG_TEXT"])
-LOG_WARN = QColor(P["LOG_WARN"])
-LOG_ERROR = QColor(P["LOG_ERROR"])
+#: 今の配色の名前と、全部の色。配色を切り替えると、中身をその場で入れ替える（同じ dict のまま）
+THEME_NAME = DEFAULT_THEME
+P: dict = {}
+
+#: よく使う色（QColor）。配色を切り替えると、同じ QColor の値を入れ替える
+_COLOR_KEYS = ("INK", "MUTE", "SUBTLE", "LINE", "FIELD_LINE", "BG", "PAGE", "CARD", "SIDE", "ACCENT",
+               "ACCENT_DARK", "ACCENT_SOFT", "ACCENT_TEXT", "RED", "CHANGED_BG", "CHANGED_LINE",
+               "LOG_BG", "LOG_TEXT", "LOG_WARN", "LOG_ERROR")
+INK = QColor()
+MUTE = QColor()
+SUBTLE = QColor()
+LINE = QColor()
+FIELD_LINE = QColor()
+BG = QColor()
+PAGE = QColor()
+CARD = QColor()
+SIDE = QColor()
+ACCENT = QColor()  # 操作の色
+ACCENT_DARK = QColor()
+ACCENT_SOFT = QColor()
+ACCENT_TEXT = QColor()
+RED = QColor()
+CHANGED_BG = QColor()
+CHANGED_LINE = QColor()
+LOG_BG = QColor()
+LOG_TEXT = QColor()
+LOG_WARN = QColor()
+LOG_ERROR = QColor()
 
 #: 状態バッジ（文字色, 背景色）
-BADGES = {
-    "idle": P["BADGE_IDLE"],
-    "running": P["BADGE_RUNNING"],
-    "done": P["BADGE_DONE"],
-    "attention": (P["WARN_FG"], P["WARN_BG"]),
-    "failed": P["BADGE_FAILED"],
-}
+BADGES: dict = {}
 #: 状態ごとのバーの色
-BAR_COLORS = {"idle": ACCENT.name(), "running": ACCENT.name(), "done": P["BAR_DONE"],
-              "attention": P["BAR_DONE"], "failed": P["BAR_FAILED"]}
+BAR_COLORS: dict = {}
 
 #: チェックボックスのチェック印（白）。スタイルシートの url() は / 区切りで書く
 CHECK_MARK = (Path(__file__).resolve().parent.parent / "resources" / "check.svg").as_posix()
 
 FONT_FAMILY = '"Yu Gothic UI", "Meiryo UI", "Noto Sans JP", sans-serif'
 
-STYLESHEET = f"""
+def stylesheet() -> str:
+    """今の配色のスタイルシート。"""
+    return f"""
 QWidget {{
     color: {INK.name()};
     font-family: {FONT_FAMILY};
@@ -539,12 +547,66 @@ QLabel#coordLabel {{
 """
 
 
+class _Notifier(QObject):
+    """配色を切り替えたことを知らせる。個別に色を設定している画面は changed を受けて塗り直す。"""
+
+    changed = Signal(str)   # 新しい配色の名前
+
+
+#: 配色の切り替えの知らせ。theme.notifier.changed.connect(self.on_theme_changed) のように使う
+notifier = _Notifier()
+
+
+def _load(name: str) -> None:
+    """配色 name を今の配色にする（P・よく使う色・バッジ・バー・スタイルシートを入れ替える）。"""
+    global THEME_NAME, STYLESHEET
+    colors = palette(name)
+    THEME_NAME = name
+    P.clear()
+    P.update(colors)
+    for key in _COLOR_KEYS:
+        globals()[key].setRgba(QColor(P[key]).rgba())
+    BADGES.clear()
+    BADGES.update(idle=P["BADGE_IDLE"], running=P["BADGE_RUNNING"], done=P["BADGE_DONE"],
+                  attention=(P["WARN_FG"], P["WARN_BG"]), failed=P["BADGE_FAILED"])
+    BAR_COLORS.clear()
+    BAR_COLORS.update(idle=P["ACCENT"], running=P["ACCENT"], done=P["BAR_DONE"], attention=P["BAR_DONE"],
+                      failed=P["BAR_FAILED"])
+    STYLESHEET = stylesheet()
+
+
+def initial_theme(saved: Optional[str] = None) -> str:
+    """起動時の配色。環境変数 PHOTOWORKFLOW_THEME → メニューで選んで覚えた配色（saved）→ classic の順。"""
+    for name in (os.environ.get(THEME_ENV), saved):
+        if name in PALETTES:
+            return name
+    return DEFAULT_THEME
+
+
 def apply(app) -> None:
-    """アプリ全体（メイン画面・ダイアログ・地図のウィンドウ）に配色を当てる。"""
+    """アプリ全体（メイン画面・ダイアログ・地図のウィンドウ）に今の配色を当てる。"""
     app.setStyle("Fusion")  # Windows の標準の見た目だと、ダークの配色が一部に効かないため
     app.setStyleSheet(STYLESHEET)
+
+
+def set_theme(name: str, app=None) -> None:
+    """配色を name に切り替える。app を渡せばアプリ全体のスタイルシートも当て直し、notifier.changed を出す。
+
+    Raises:
+        KeyError: 知らない配色の名前
+    """
+    if name not in PALETTES:
+        raise KeyError(f"知らない配色です: {name}（{', '.join(PALETTES)}）")
+    _load(name)
+    if app is not None:
+        app.setStyleSheet(STYLESHEET)
+    notifier.changed.emit(name)
 
 
 def bar_style(state: str) -> str:
     """状態ごとのバーの色（QProgressBar に個別に設定する）。"""
     return f"QProgressBar::chunk {{ background: {BAR_COLORS.get(state, ACCENT.name())}; border-radius: 4px; }}"
+
+
+STYLESHEET = ""
+_load(initial_theme())

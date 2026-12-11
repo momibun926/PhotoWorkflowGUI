@@ -2,21 +2,27 @@
 
 import html
 import re
+from collections import deque
+from typing import Deque
 
+from PySide6.QtCore import Slot
 from PySide6.QtGui import QTextCursor
 from PySide6.QtWidgets import QPlainTextEdit, QWidget
 
 from photoworkflow_gui.ui import theme
 
+#: ログ欄に残す行数
+MAX_LINES = 5000
+
 _ANSI_RE = re.compile(r"\033\[([0-9;]*)m")
 
-#: core/console の色（SGR コード）→ 画面の色
+#: core/console の色（SGR コード）→ 配色の色の名前
 _SGR_COLORS = {
-    "31": theme.RED.name(),        # エラー
-    "33": theme.P["LOG_VIEW_WARN"],  # 警告
-    "32": theme.P["LOG_VIEW_OK"],    # 完了
-    "36": theme.INK.name(),        # 見出し・バー
-    "90": theme.MUTE.name(),       # 区切り線・注記
+    "31": "RED",            # エラー
+    "33": "LOG_VIEW_WARN",  # 警告
+    "32": "LOG_VIEW_OK",    # 完了
+    "36": "INK",            # 見出し・バー
+    "90": "MUTE",           # 区切り線・注記
 }
 
 
@@ -39,7 +45,7 @@ def ansi_to_html(text: str) -> str:
             if code == "1":
                 styles.append("font-weight:700")
             elif code in _SGR_COLORS:
-                styles.append(f"color:{_SGR_COLORS[code]}")
+                styles.append(f"color:{theme.P[_SGR_COLORS[code]]}")
         if styles:
             out.append(f'<span style="{";".join(styles)}">')
             open_span = True
@@ -61,10 +67,24 @@ class LogView(QPlainTextEdit):
     def __init__(self, parent: QWidget | None = None) -> None:
         super().__init__(parent)
         self.setReadOnly(True)
-        self.setMaximumBlockCount(5000)
+        self.setMaximumBlockCount(MAX_LINES)
         self._last_blank = True
+        # 配色を切り替えたときに並べ直すため、受け取った行を覚えておく
+        self._lines: Deque[str] = deque(maxlen=MAX_LINES)
+        theme.notifier.changed.connect(self._on_theme_changed)
 
     def append_line(self, text: str) -> None:
+        self._lines.append(text)
+        self._show(text)
+
+    @Slot()
+    def _on_theme_changed(self) -> None:
+        self.clear()
+        self._last_blank = True
+        for text in self._lines:
+            self._show(text)
+
+    def _show(self, text: str) -> None:
         plain = _ANSI_RE.sub("", text)
         if not plain.strip():
             if self._last_blank:

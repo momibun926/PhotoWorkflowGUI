@@ -102,7 +102,9 @@ python main.py
 
 ### 配色
 
-画面は Classic（白と青）の配色です。ほかの配色にしたいときは、環境変数 `PHOTOWORKFLOW_THEME` に `dark`・`indigo`・`teal`・`terracotta` のどれかを入れて起動します。
+配色は、メニューの「表示 > 配色」で Classic（白と青）・Indigo・Teal・Dark・Terracotta から選べます。選ぶとすぐに画面全体（開いているダイアログやログも）が切り替わり、次に起動したときもその配色になります（`%APPDATA%\PhotoWorkflow\PhotoWorkflowGUI.ini` に覚えます）。
+
+環境変数 `PHOTOWORKFLOW_THEME` に `classic`・`dark`・`indigo`・`teal`・`terracotta` のどれかを入れて起動すると、覚えた配色より環境変数が優先されます。
 
 ```powershell
 $env:PHOTOWORKFLOW_THEME = "dark"; python main.py

@@ -25,6 +25,26 @@ FIXTURES = ROOT / "tests" / "fixtures"  # テスト用に固定したフレー�
 sys.path.insert(0, str(ROOT))
 
 EXIFTOOL = shutil.which("exiftool") or shutil.which("exiftool.exe")
+
+
+@pytest.fixture(autouse=True)
+def _isolated_preferences(tmp_path_factory):
+    """画面の好み（配色など）は、テストごとの一時フォルダに書く（利用者の設定を変えないように）。"""
+    from PySide6.QtCore import QSettings
+
+    QSettings.setPath(QSettings.Format.IniFormat, QSettings.Scope.UserScope, str(tmp_path_factory.mktemp("prefs")))
+    yield
+
+
+@pytest.fixture(autouse=True)
+def _restore_theme():
+    """配色を切り替えたテストのあとで、元の配色に戻す。"""
+    from photoworkflow_gui.ui import theme
+
+    before = theme.THEME_NAME
+    yield
+    if theme.THEME_NAME != before:
+        theme.set_theme(before)
 requires_exiftool = pytest.mark.skipif(EXIFTOOL is None, reason="exiftool が見つからない")
 
 

@@ -10,8 +10,9 @@ from pathlib import Path
 from typing import Any, Dict, Optional
 
 from PySide6.QtCore import Qt, QTimer, QUrl, Slot
-from PySide6.QtGui import QAction, QCloseEvent, QDesktopServices, QKeySequence
+from PySide6.QtGui import QAction, QActionGroup, QCloseEvent, QDesktopServices, QKeySequence
 from PySide6.QtWidgets import (
+    QApplication,
     QComboBox,
     QFileDialog,
     QHBoxLayout,
@@ -34,6 +35,7 @@ from photoworkflow_gui.core.folder_flow import FlowValues, build_flow_values
 from photoworkflow_gui.core.events import ExifExportResult, GpxImportResult, Level, ManualGpsResult, StepResult
 from photoworkflow_gui.core.steps import STEPS, StepInfo, step_by_key
 from photoworkflow_gui.core.workflow import EXIF_TSV_NAME, GpsSummary, gps_summary, gpx_summary, with_overrides
+from photoworkflow_gui.ui import preferences, theme
 from photoworkflow_gui.ui.background import BackgroundTask
 from photoworkflow_gui.ui.folder_flow import FolderFlowDialog
 from photoworkflow_gui.ui.frame_preview import FramePreviewDialog
@@ -195,6 +197,31 @@ class MainWindow(QMainWindow):
         quit_action.setShortcut(QKeySequence.StandardKey.Quit)
         quit_action.triggered.connect(self.close)
         file_menu.addAction(quit_action)
+
+        view_menu = self.menuBar().addMenu("表示(&V)")
+        theme_menu = view_menu.addMenu("配色(&C)")
+        group = QActionGroup(self)
+        group.setExclusive(True)
+        self.theme_actions: Dict[str, QAction] = {}
+        for name, label in theme.THEME_LABELS.items():
+            action = QAction(label, self, checkable=True)
+            action.setChecked(name == theme.THEME_NAME)
+            action.setData(name)
+            group.addAction(action)
+            theme_menu.addAction(action)
+            self.theme_actions[name] = action
+        group.triggered.connect(self._on_theme_chosen)
+
+    @Slot(QAction)
+    def _on_theme_chosen(self, action: QAction) -> None:
+        self.set_theme(action.data())
+
+    def set_theme(self, name: str) -> None:
+        """配色を切り替えて覚えておく（次に起動したときもこの配色。環境変数 PHOTOWORKFLOW_THEME があればそちら）。"""
+        theme.set_theme(name, QApplication.instance())
+        self.theme_actions[name].setChecked(True)
+        preferences.save_theme(name)
+        logger.info("配色を %s に切り替えました", name)
 
     @Slot()
     def show_detail_log(self) -> None:

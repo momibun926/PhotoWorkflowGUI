@@ -6,7 +6,7 @@
 
 from typing import Dict, List, Optional
 
-from PySide6.QtCore import Qt, Signal
+from PySide6.QtCore import Qt, Signal, Slot
 from PySide6.QtWidgets import (
     QFrame,
     QGridLayout,
@@ -152,6 +152,7 @@ class StepCard(QFrame):
         self.fields_changed.connect(self._update_changed_mark)
 
         self.set_state("idle")
+        theme.notifier.changed.connect(self._on_theme_changed)
 
     # ---- 開閉 ----
     def _toggle(self) -> None:
@@ -311,6 +312,18 @@ class StepCard(QFrame):
     def add_side_widget(self, widget: QWidget) -> None:
         self.kv_box.addWidget(widget)
 
+    def _apply_state_colors(self) -> None:
+        """状態のバッジとバーの色（今の配色）。"""
+        fg, bg = theme.BADGES[self.state]
+        self.badge.setStyleSheet(f"color: {fg}; background: {bg};")
+        self.bar.setStyleSheet(theme.bar_style(self.state))
+
+    @Slot()
+    def _on_theme_changed(self) -> None:
+        """配色を切り替えたら、個別に色を付けている部品を塗り直す。"""
+        self._apply_state_colors()
+        self._update_summary()
+
     def set_kv(self, name: str, value: str) -> None:
         if name in self.kv:
             self.kv[name].setText(value)
@@ -320,13 +333,11 @@ class StepCard(QFrame):
     def set_state(self, state: str, when: str = "") -> None:
         """状態（idle / running / done / attention / failed）を出す。"""
         self.state = state
-        fg, bg = theme.BADGES[state]
         text = STATE_TEXT[state]
         if state == "done" and when:
             text = f"完了 {when}"
         self.badge.setText(text)
-        self.badge.setStyleSheet(f"color: {fg}; background: {bg};")
-        self.bar.setStyleSheet(theme.bar_style(state))
+        self._apply_state_colors()
         if state == "running":
             self.bar.setMaximum(0)  # 件数が分かるまでは動くだけのバー
             self.progress_label.setText("")
