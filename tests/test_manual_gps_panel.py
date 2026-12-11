@@ -45,7 +45,7 @@ def test_load_select_missing_and_write(qtbot, tmp_path, make_config):
 
 def _load(panel, folder, config):
     panel.load_folder(str(folder), config)
-    return panel.loader.finished_loading
+    return panel.loaded
 
 
 def test_states_are_reported(qtbot):

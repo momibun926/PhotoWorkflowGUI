@@ -1,17 +1,17 @@
 """ステップを別スレッドで実行し、表示を画面へ流す。
 
-処理（core/workflow.run_step）は時間がかかるため、画面が固まらないよう QThread で動かす。
+処理（core/workflow.run_step）は時間がかかるため、画面が固まらないよう BackgroundTask で動かす。
 処理の表示と結果（core/events.StepEvents）は Qt のシグナルになり、画面側のスレッドで受け取る。
 """
 
 import logging
 
-from PySide6.QtCore import QObject, QThread, Signal, Slot
+from PySide6.QtCore import QObject, Signal, Slot
 
-from photoworkflow_gui.core import console
 from photoworkflow_gui.core.events import Level, StepResult
 from photoworkflow_gui.core.steps import StepInfo
 from photoworkflow_gui.core.workflow import WorkflowContext, run_step
+from photoworkflow_gui.ui.background import BackgroundTask
 
 logger = logging.getLogger(__name__)
 
@@ -59,30 +59,8 @@ class QtLogHandler(logging.Handler):
         self._sink.log_record.emit(level, text)
 
 
-class _StepWorker(QObject):
-    finished = Signal(bool)
-
-    def __init__(self, ctx: WorkflowContext, step: StepInfo, sink: SignalSink) -> None:
-        super().__init__()
-        self._ctx = ctx
-        self._step = step
-        self._sink = sink
-
-    @Slot()
-    def run(self) -> None:
-        console.set_sink(self._sink)
-        try:
-            ok = run_step(self._ctx, self._step)
-        except Exception:  # noqa: BLE001 run_step の外で起きた想定外のエラー
-            logger.error("%s: 予期しないエラー", self._step.key, exc_info=True)
-            ok = False
-        finally:
-            console.set_sink(None)
-        self.finished.emit(ok)
-
-
 class StepRunner(QObject):
-    """ステップを1つずつ別スレッドで実行する。実行中に次の実行はできない。"""
+    """ステップを1つずつ別スレッド（BackgroundTask）で実行する。実行中に次の実行はできない。"""
 
     started = Signal(object)            # StepInfo
     finished = Signal(object, bool)     # StepInfo, 成功したか
@@ -90,39 +68,44 @@ class StepRunner(QObject):
     def __init__(self, sink: SignalSink, parent: QObject | None = None) -> None:
         super().__init__(parent)
         self.sink = sink
-        self._thread: QThread | None = None
-        self._worker: _StepWorker | None = None
+        self._task: BackgroundTask | None = None
         self._step: StepInfo | None = None
+        self._ok = False
 
     def is_running(self) -> bool:
-        return self._thread is not None
+        return self._task is not None
 
     def start(self, ctx: WorkflowContext, step: StepInfo) -> bool:
         """実行を始める。既に実行中なら何もせず False。"""
         if self.is_running():
             return False
+
+        def work() -> bool:
+            try:
+                return run_step(ctx, step)
+            except Exception:  # noqa: BLE001 run_step の外で起きた想定外のエラー
+                logger.error("%s: 予期しないエラー", step.key, exc_info=True)
+                return False
+
         self._step = step
-        self._thread = QThread(self)
-        self._worker = _StepWorker(ctx, step, self.sink)
-        self._worker.moveToThread(self._thread)
-        self._thread.started.connect(self._worker.run)
-        self._worker.finished.connect(self._on_finished)
-        self._thread.start()
+        self._ok = False
+        self._task = BackgroundTask(work, self, sink=self.sink)
+        self._task.done.connect(self._on_done)
+        self._task.finished.connect(self._on_finished)
+        self._task.start()
         self.started.emit(step)
         return True
 
     def wait(self, msecs: int = 30000) -> bool:
         """実行が終わるまで待つ（アプリを閉じるとき用）。"""
-        return self._thread.wait(msecs) if self._thread is not None else True
+        return self._task.wait(msecs) if self._task is not None else True
 
-    @Slot(bool)
-    def _on_finished(self, ok: bool) -> None:
-        step = self._step
-        if self._thread is not None:
-            self._thread.quit()
-            self._thread.wait()
-            self._thread.deleteLater()
-        if self._worker is not None:
-            self._worker.deleteLater()
-        self._thread = self._worker = self._step = None
+    @Slot(object)
+    def _on_done(self, ok: object) -> None:
+        self._ok = bool(ok)
+
+    @Slot()
+    def _on_finished(self) -> None:
+        step, ok = self._step, self._ok
+        self._task = self._step = None
         self.finished.emit(step, ok)
