@@ -49,7 +49,7 @@ def test_switching_preset_loads_values(qtbot, tmp_path):
     blog = str(tmp_path / "blog")
     key = window.cards["exif_export"].fields[0].key
     PresetStore(tmp_path / "presets").save(Preset(name="ブログ用", values={"exif_export": {key: blog}}))
-    window._fill_preset_combo()
+    window.presets.fill_combo()
 
     assert window.select_preset("ブログ用")
     assert window.cards["exif_export"].fields[0].value() == blog
@@ -63,7 +63,7 @@ def test_switching_preset_loads_values(qtbot, tmp_path):
 def test_overwrite_current_preset(qtbot, tmp_path):
     window = _window(qtbot, tmp_path)
     PresetStore(tmp_path / "presets").save(Preset(name="A"))
-    window._fill_preset_combo()
+    window.presets.fill_combo()
     window.select_preset("A")
 
     field = window.cards["exif_export"].fields[0]
@@ -93,9 +93,9 @@ def test_deleting_current_preset_falls_back(qtbot, tmp_path):
     window = _window(qtbot, tmp_path)
     store = PresetStore(tmp_path / "presets")
     store.save(Preset(name="A"))
-    window._fill_preset_combo()
+    window.presets.fill_combo()
     window.select_preset("A")
     store.delete("A")
-    window._on_presets_changed("A", "")
+    window.presets.on_presets_changed("A", "")
     assert window.current_preset is None
     assert window.preset_combo.currentText() == CONFIG_ITEM

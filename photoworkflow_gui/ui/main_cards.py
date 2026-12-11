@@ -1,13 +1,13 @@
 """メイン画面の6枚のカードの中身（入力欄・まとめの項目・カードの中のボタン）。
 
-MainWindow が受け継いで使う。カードを並べる・値を入れる・実行する、は main_window.py にある。
+MainCards は設定を読むたびに作り直す（コピー先の数が設定で変わるため）。カードの中のボタンが
+押されたときの処理は、作るときに渡す関数（MainWindow のもの）を呼ぶ。カードを並べる・値を入れる・
+実行する、は main_window.py にある。
 """
 
-from pathlib import Path
-from typing import Optional
+from typing import Any, Callable, Dict, List, Tuple
 
-from PySide6.QtCore import Qt, QUrl, Slot
-from PySide6.QtGui import QDesktopServices
+from PySide6.QtCore import Qt
 from PySide6.QtWidgets import (
     QButtonGroup,
     QHBoxLayout,
@@ -16,17 +16,39 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from photoworkflow_gui.core.events import ExifExportResult
 from photoworkflow_gui.core.folder_flow import copy_target_fields
 from photoworkflow_gui.core.frame_catalog import FrameCatalog
-from photoworkflow_gui.core.steps import StepInfo
-from photoworkflow_gui.core.workflow import EXIF_TSV_NAME
+from photoworkflow_gui.core.steps import STEPS, StepInfo
 from photoworkflow_gui.ui.fields import CheckField, ChoiceField, FolderField, TextField
 from photoworkflow_gui.ui.step_card import StepCard
 
 
-class CardsMixin:
-    """6枚のカードを作る（MainWindow 用）。"""
+class MainCards:
+    """6枚のカードと、カードの中の部品（位置情報なしへのリンク、対象の写真、5 のボタン）。
+
+    Args:
+        config: 読んだ設定（コピー先の欄を config.json の書き方に合わせるため）。読めていなければ None
+        open_card: 「位置情報なし → 手動で付ける」で、そのカードを開く
+        show_frame_preview: 6 の「プレビュー」
+        open_tsv / open_exif_folder: 5 の「TSV を開く」「フォルダを開く」
+    """
+
+    def __init__(self, config: Any, open_card: Callable[[str], None], show_frame_preview: Callable[[], Any],
+                 open_tsv: Callable[[], None], open_exif_folder: Callable[[], None]) -> None:
+        self.config = config
+        self._open_card = open_card
+        self._show_frame_preview = show_frame_preview
+        self._open_tsv = open_tsv
+        self._open_exif_folder = open_exif_folder
+        builders = {
+            "gpx_import": self._card_gpx_import,
+            "gps_tag": self._card_gps_tag,
+            "manual_gps": self._card_manual_gps,
+            "copy": self._card_copy,
+            "exif_export": self._card_exif_export,
+            "frame": self._card_frame,
+        }
+        self.cards: Dict[str, StepCard] = {step.key: builders[step.key](step) for step in STEPS}
 
     def _card_gpx_import(self, step: StepInfo) -> StepCard:
         card = StepCard(step)
@@ -46,7 +68,7 @@ class CardsMixin:
         self.missing_link = QPushButton("–")
         self.missing_link.setObjectName("linkButton")
         self.missing_link.setCursor(Qt.CursorShape.PointingHandCursor)
-        self.missing_link.clicked.connect(lambda: self.open_card("manual_gps"))
+        self.missing_link.clicked.connect(lambda: self._open_card("manual_gps"))
         card.add_kv_widget("位置情報なし", self.missing_link)
         return card
 
@@ -86,7 +108,7 @@ class CardsMixin:
         card.add_kv("trashed", "ゴミ箱へ移した元")
         return card
 
-    def _copy_target_fields(self):
+    def _copy_target_fields(self) -> List[Tuple[str, str]]:
         """JPEG の追加のコピー先の欄（ラベル, キー）。config.json の書き方に合わせる。"""
         return copy_target_fields(self.config)
 
@@ -99,9 +121,9 @@ class CardsMixin:
         box = QHBoxLayout(buttons)
         box.setContentsMargins(0, 4, 0, 0)
         self.open_tsv_button = QPushButton("TSV を開く")
-        self.open_tsv_button.clicked.connect(self._open_tsv)
+        self.open_tsv_button.clicked.connect(lambda: self._open_tsv())
         self.open_exif_folder_button = QPushButton("フォルダを開く")
-        self.open_exif_folder_button.clicked.connect(self._open_exif_folder)
+        self.open_exif_folder_button.clicked.connect(lambda: self._open_exif_folder())
         box.addWidget(self.open_tsv_button)
         box.addWidget(self.open_exif_folder_button)
         box.addStretch(1)
@@ -114,7 +136,7 @@ class CardsMixin:
         frame = ChoiceField("フレーム", "external_tools.flame_config", self._frame_options())
         preview = QPushButton("プレビュー")
         preview.setToolTip("元フォルダの写真に、選んだフレームを付けた見た目を見る（ファイルは作りません）")
-        preview.clicked.connect(lambda: self.show_frame_preview())
+        preview.clicked.connect(lambda: self._show_frame_preview())
         frame.widgets.append(preview)
         card.add_field(frame)
         card.add_field(CheckField("作成済みの写真も作り直す", "frame.overwrite_existing"))
@@ -126,28 +148,3 @@ class CardsMixin:
     def _frame_options():
         """フレームの選択肢（アプリの frames/ にあるレイアウト YAML）。"""
         return FrameCatalog().options()
-
-    # ---- 5 のボタン ----
-    def _exif_dir(self) -> Path:
-        folder = self.cards["exif_export"].overrides().get("directories.to_note") or ""
-        return Path(folder) / "exif_data"
-
-    def _exif_result(self) -> Optional[ExifExportResult]:
-        """最後に実行した 5 EXIF抽出・書き出しの結果。まだ実行していなければ None。"""
-        return self.session.last_result("exif_export", ExifExportResult)
-
-    @Slot()
-    def _open_tsv(self) -> None:
-        last = self._exif_result()
-        tsv = Path(last.tsv_path if last and last.tsv_path else self._exif_dir() / EXIF_TSV_NAME)
-        if tsv.is_file():
-            QDesktopServices.openUrl(QUrl.fromLocalFile(str(tsv)))
-
-    @Slot()
-    def _open_exif_folder(self) -> None:
-        last = self._exif_result()
-        folder = Path(last.output_dir if last and last.output_dir else self._exif_dir())
-        if not folder.is_dir():
-            folder = folder.parent
-        if folder.is_dir():
-            QDesktopServices.openUrl(QUrl.fromLocalFile(str(folder)))

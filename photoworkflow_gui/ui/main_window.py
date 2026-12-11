@@ -9,8 +9,8 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any, Dict, Optional
 
-from PySide6.QtCore import Qt, QTimer, Slot
-from PySide6.QtGui import QAction, QCloseEvent, QKeySequence
+from PySide6.QtCore import Qt, QTimer, QUrl, Slot
+from PySide6.QtGui import QAction, QCloseEvent, QDesktopServices, QKeySequence
 from PySide6.QtWidgets import (
     QComboBox,
     QFileDialog,
@@ -19,6 +19,7 @@ from PySide6.QtWidgets import (
     QMainWindow,
     QMessageBox,
     QPushButton,
+    QRadioButton,
     QScrollArea,
     QSplitter,
     QVBoxLayout,
@@ -44,8 +45,9 @@ from photoworkflow_gui.ui.log_panel import (
     DetailLogDialog,
     LogPanel,
 )
-from photoworkflow_gui.ui.main_cards import CardsMixin
-from photoworkflow_gui.ui.main_presets import PresetsMixin
+from photoworkflow_gui.ui.main_cards import MainCards
+from photoworkflow_gui.ui.main_presets import PresetsController
+from photoworkflow_gui.ui.preset_dialogs import SaveDialog
 from photoworkflow_gui.ui.runner import SignalSink, StepRunner
 from photoworkflow_gui.ui.step_card import StepCard
 
@@ -61,7 +63,7 @@ def _n(value: Any) -> str:
         return "–"
 
 
-class MainWindow(CardsMixin, PresetsMixin, QMainWindow):
+class MainWindow(QMainWindow):
     """アプリのメイン画面。"""
 
     def __init__(self, config_path: Optional[Path] = None, parent: Optional[QWidget] = None,
@@ -73,6 +75,7 @@ class MainWindow(CardsMixin, PresetsMixin, QMainWindow):
         #: アプリの状態（設定・保存した設定・結果）と判断。画面はこれを描くだけにする
         self.session = AppSession()
         self.cards: Dict[str, StepCard] = {}
+        self.main_cards: Optional[MainCards] = None
         self._running_key: Optional[str] = None
         self._scan_task: Optional[BackgroundTask] = None
         self._scan_pending = False
@@ -131,6 +134,15 @@ class MainWindow(CardsMixin, PresetsMixin, QMainWindow):
         self.runner.finished.connect(self._on_step_finished)
         self._last_result: Optional[StepResult] = None
 
+        self.presets = PresetsController(
+            self.session, self, self.log_panel, self.preset_combo,
+            is_running=lambda: self.runner.is_running(),
+            current_values=self.current_values,
+            has_unsaved_changes=self.has_unsaved_changes,
+            load_saved_values=self._load_saved_values,
+            refresh_summaries=lambda: self.refresh_summaries(),
+        )
+
         self._build_menu()
         self._build_cards()
         if load_config:
@@ -155,7 +167,6 @@ class MainWindow(CardsMixin, PresetsMixin, QMainWindow):
         self.preset_combo = QComboBox()
         self.preset_combo.setMinimumWidth(230)
         self.preset_combo.setAccessibleName("設定")
-        self.preset_combo.activated.connect(self._on_preset_chosen)
         box.addWidget(self.preset_combo)
         self.unsaved_badge = QLabel("変更あり・未保存")
         self.unsaved_badge.setObjectName("unsavedBadge")
@@ -167,9 +178,9 @@ class MainWindow(CardsMixin, PresetsMixin, QMainWindow):
         self.save_as_button = QPushButton("名前を付けて保存…")
         self.presets_button = QPushButton("設定の管理…")
         self.flow_button = QPushButton("フォルダの流れ")
-        self.save_button.clicked.connect(lambda: self.save_preset())
-        self.save_as_button.clicked.connect(lambda: self.save_preset_as())
-        self.presets_button.clicked.connect(lambda: self.manage_presets())
+        self.save_button.clicked.connect(lambda: self.presets.save())
+        self.save_as_button.clicked.connect(lambda: self.presets.save_as())
+        self.presets_button.clicked.connect(lambda: self.presets.manage())
         self.flow_button.setToolTip("今の設定で、写真がどのフォルダからどこへ行くかを図で見る（説明用）")
         self.flow_button.clicked.connect(lambda: self.show_folder_flow())
         for b in (self.save_button, self.save_as_button, self.presets_button, self.flow_button):
@@ -210,22 +221,67 @@ class MainWindow(CardsMixin, PresetsMixin, QMainWindow):
             if item.widget() is not None:
                 item.widget().hide()  # 消えるまでの間、古いカードが残って見えないように
                 item.widget().deleteLater()
+        self.main_cards = MainCards(
+            self.config,
+            open_card=self.open_card,
+            show_frame_preview=self.show_frame_preview,
+            open_tsv=self._open_tsv,
+            open_exif_folder=self._open_exif_folder,
+        )
         self.cards = {}
-        builders = {
-            "gpx_import": self._card_gpx_import,
-            "gps_tag": self._card_gps_tag,
-            "manual_gps": self._card_manual_gps,
-            "copy": self._card_copy,
-            "exif_export": self._card_exif_export,
-            "frame": self._card_frame,
-        }
         for step in STEPS:
-            card = builders[step.key](step)
+            card = self.main_cards.cards[step.key]
             card.run_requested.connect(lambda s=step: self.run_step(s.key))
             card.fields_changed.connect(self._on_fields_changed)
             self.cards[step.key] = card
             self.cards_box.addWidget(card)
         self._load_saved_values()
+
+    # ---- カードの中の部品（MainCards が持つ） ----
+    @property
+    def missing_link(self) -> QPushButton:
+        return self.main_cards.missing_link
+
+    @property
+    def target_all(self) -> QRadioButton:
+        return self.main_cards.target_all
+
+    @property
+    def target_missing(self) -> QRadioButton:
+        return self.main_cards.target_missing
+
+    @property
+    def open_tsv_button(self) -> QPushButton:
+        return self.main_cards.open_tsv_button
+
+    @property
+    def open_exif_folder_button(self) -> QPushButton:
+        return self.main_cards.open_exif_folder_button
+
+    # ---- 5 のボタン ----
+    def _exif_dir(self) -> Path:
+        folder = self.cards["exif_export"].overrides().get("directories.to_note") or ""
+        return Path(folder) / "exif_data"
+
+    def _exif_result(self) -> Optional[ExifExportResult]:
+        """最後に実行した 5 EXIF抽出・書き出しの結果。まだ実行していなければ None。"""
+        return self.session.last_result("exif_export", ExifExportResult)
+
+    @Slot()
+    def _open_tsv(self) -> None:
+        last = self._exif_result()
+        tsv = Path(last.tsv_path if last and last.tsv_path else self._exif_dir() / EXIF_TSV_NAME)
+        if tsv.is_file():
+            QDesktopServices.openUrl(QUrl.fromLocalFile(str(tsv)))
+
+    @Slot()
+    def _open_exif_folder(self) -> None:
+        last = self._exif_result()
+        folder = Path(last.output_dir if last and last.output_dir else self._exif_dir())
+        if not folder.is_dir():
+            folder = folder.parent
+        if folder.is_dir():
+            QDesktopServices.openUrl(QUrl.fromLocalFile(str(folder)))
 
     def open_card(self, key: str) -> None:
         """カードを開いて、見える位置までスクロールする。"""
@@ -251,6 +307,31 @@ class MainWindow(CardsMixin, PresetsMixin, QMainWindow):
     @property
     def results(self) -> Dict[str, StepResult]:
         return self.session.results
+
+    # ---- 保存した設定（PresetsController が受け持つ） ----
+    def current_name(self) -> str:
+        """使っている設定の名前（保存した設定を使っていなければ CONFIG_ITEM）。"""
+        return self.session.current_name()
+
+    def current_values(self) -> Dict[str, Dict[str, Any]]:
+        """今の欄の値（カード → 設定のキー → 値）。"""
+        return {key: card.overrides() for key, card in self.cards.items()}
+
+    def has_unsaved_changes(self) -> bool:
+        return any(c.has_changes() for c in self.cards.values())
+
+    def select_preset(self, name: Optional[str], ask: bool = True) -> bool:
+        """設定を切り替える（None なら config.json の値）。変更中なら、捨ててよいか聞く。"""
+        return self.presets.select(name, ask)
+
+    def save_preset(self) -> bool:
+        return self.presets.save()
+
+    def save_preset_as(self, dialog: Optional[SaveDialog] = None) -> bool:
+        return self.presets.save_as(dialog)
+
+    def manage_presets(self) -> None:
+        self.presets.manage()
 
     def _load_saved_values(self) -> None:
         """カードの欄に「保存した値」を入れる。config.json の値に、選んでいる設定の値を重ねる。"""
@@ -281,7 +362,7 @@ class MainWindow(CardsMixin, PresetsMixin, QMainWindow):
             self.log_panel.add(f"設定ファイルを読みました: {self.config.config_path}")
         else:
             self.log_panel.add(f"[エラー] {self.config_error}", ERROR)
-        self._announce_startup_preset()
+        self.presets.announce_startup_preset()
         self._build_cards()
         self.refresh_summaries()
         self._update_controls()
