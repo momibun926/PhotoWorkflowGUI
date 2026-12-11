@@ -48,3 +48,17 @@ def test_presets_controller_without_config(qtbot):
     assert not presets.select(None)  # 設定がなければ切り替えない
     assert not presets.save_as()
     assert CONFIG_ITEM not in [combo.itemText(i) for i in range(combo.count())]
+
+
+def test_main_cards_follow_definitions(qtbot):
+    """カードの欄とまとめは、ステップの宣言のとおりに並ぶ。"""
+    from photoworkflow_gui.application.steps import DEFINITIONS
+
+    parts = MainCards(None, open_card=lambda key: None, show_frame_preview=lambda: None,
+                      open_tsv=lambda: None, open_exif_folder=lambda: None)
+    for d in DEFINITIONS:
+        card = parts.cards[d.key]
+        qtbot.addWidget(card)
+        assert [f.key for f in card.fields] == [f.key for f in d.fields(None)]
+        assert list(card.kv) == [s.name for s in d.summary if not s.part]
+        assert card.run_button.text() == d.run_text
