@@ -15,6 +15,7 @@
   - auto（既定）: 画面（対話端末）に表示しているときだけ色を付ける。ファイルなどに出力しているとき、
     環境変数 NO_COLOR があるとき、TERM=dumb のときは付けない
   - always: いつも付ける / never: 付けない
+ターミナルに描く部分（1行の上書き・端末の幅・1枚ごとに1行）は terminal.py にある。
 GUI 版では set_sink() で出力先（events.StepEvents）を渡すと、行の表示と写真1枚ごとの進み具合が
 画面へ流れる（ターミナルには出さない）。色の ANSI コードはそのまま渡すので、受け取る側で色に直す。
 警告・エラー（warning / error）は行の表示に加えて notice として、ステップの結果は result() で
@@ -26,7 +27,6 @@ GUI 版では set_sink() で出力先（events.StepEvents）を渡すと、行�
 
 import os
 import re
-import shutil
 import sys
 import time
 import unicodedata
@@ -37,7 +37,6 @@ from .events import Level, StepEvents, StepResult
 RULE = "=" * 50
 #: 一覧に表示するファイル名の最大件数（多すぎると画面が流れてしまうため。全件はログに残す）
 MAX_LIST = 20
-BAR_WIDTH = 20
 #: 1枚ごとに1行の表示で、ファイル名の欄の最大幅（これより長い名前は欄からはみ出して表示する）
 MAX_NAME_WIDTH = 30
 #: 処理の名前（"JPEG をコピー" など）の欄の幅。段階が変わっても、バーや件数の位置をそろえるため
@@ -93,7 +92,7 @@ def _out(text: str = "", end: str = "\n") -> None:
         for part in text.split("\n"):
             _sink.line(part)
         return
-    print(text, end=end, flush=True)
+    terminal.write(text, end)
 
 #: display.color に書ける値
 COLOR_MODES = ("auto", "always", "never")
@@ -198,11 +197,7 @@ def strip_color(text: str) -> str:
 
 def per_file_mode() -> bool:
     """1枚ごとに1行で表示するか。画面（対話端末）でなければ常に True。"""
-    try:
-        is_tty = sys.stdout.isatty()
-    except (AttributeError, ValueError):
-        is_tty = False
-    return _per_file or not is_tty
+    return _per_file or not terminal.is_tty()
 
 
 # ------------------------------------------------------------------
@@ -304,6 +299,36 @@ def _pad(text: str, width: int) -> str:
     return text + " " * max(0, width - display_width(text))
 
 
+class _SinkView:
+    """写真1枚ごとの進み具合を、出力先（GUI など、events.StepEvents）へ流す。"""
+
+    def __init__(self, progress: "Progress", sink: StepEvents) -> None:
+        self.p = progress
+        self.sink = sink
+
+    def item(self, name: str, status: str, problem: bool) -> None:
+        if problem:
+            self.sink.line(paint(f"  [警告] {name}: {status}", "warning"))
+        self.sink.progress(self.p.label, self.p.current, self.p.total, name)
+
+    def note(self, text: str) -> None:
+        self.sink.line(text)
+
+    def finish(self, detail: str, style: str) -> None:
+        self.sink.line(paint(f"  {self.p.label}: {self.p.current}/{self.p.total} 件 完了（{detail}）", style))
+        self.sink.progress_end(self.p.label)
+
+    def abort(self, elapsed: str) -> None:
+        self.sink.line(paint(f"  {self.p.label}: {self.p.current}/{self.p.total} 件で中断（{elapsed}）", "error"))
+        self.sink.progress_end(self.p.label)
+
+    def clear(self) -> None:
+        """上書きする行は無い。"""
+
+    def redraw(self) -> None:
+        """上書きする行は無い。"""
+
+
 class Progress:
     """写真1枚ごとの進み具合を表示する。
 
@@ -315,6 +340,8 @@ class Progress:
         # with を抜けると完了の行を表示する（途中で例外が起きたら「中断」と表示する）
 
     problem=True の写真は、1行を上書きする表示でも警告としてその場に1行残す。
+    件数や時間はここで数え、描き方は受け手に任せる: 出力先（set_sink）があればそこへ流し（_SinkView）、
+    なければターミナルに描く（terminal.ProgressView）。
     """
 
     #: 表示中の Progress（ログの表示で上書き中の行を消すため。logging_config から参照する）
@@ -329,73 +356,37 @@ class Progress:
         self.per_file = per_file_mode()
         widest = max((display_width(n) for n in names), default=0)
         self.name_width = min(widest, MAX_NAME_WIDTH)
-        self._drawn = 0         # 上書き表示で、今の行に書いた幅
-        self._last_name = ""
+        self.last_name = ""
         self.sink = _sink
+        self.view = _SinkView(self, _sink) if _sink is not None else terminal.ProgressView(self, self.per_file)
         Progress.active = self
 
     # --- 呼び出し側が使うメソッド ---
     def item(self, name: str, status: str = "完了", problem: bool = False) -> None:
         """1枚の処理が終わった。"""
         self.current += 1
-        self._last_name = name
+        self.last_name = name
         if problem:
             self.problems += 1
-        if self.sink is not None:
-            if problem:
-                self.sink.line(paint(f"  [警告] {name}: {status}", "warning"))
-            self.sink.progress(self.label, self.current, self.total, name)
-            return
-        if self.per_file:
-            line = self._per_file_line(name, status)
-            print(paint(line, "warning") if problem else line, flush=True)
-            return
-        if problem:
-            self.note(paint(f"  [警告] {name}: {status}", "warning"))
-        self._draw()
+        self.view.item(name, status, problem)
 
     def note(self, text: str) -> None:
         """写真1枚に結びつかないお知らせを、その場に1行残す。"""
-        if self.sink is not None:
-            self.sink.line(text)
-            return
-        self.clear()
-        print(text, flush=True)
-        if self.sink is None and not self.per_file and self.current:
-            self._draw()
+        self.view.note(text)
 
     def finish(self) -> None:
         """完了の行を表示する。"""
         elapsed = format_duration(time.monotonic() - self.started)
-        done = f"{self.current}/{self.total}"
         # 問題（失敗・スキップなど）があった写真の数も書き、「全部うまくいった」と誤解されないようにする
         detail = f"{elapsed}、うち要確認 {self.problems} 件" if self.problems else elapsed
         # 要確認の写真があれば黄、なければ緑
-        style = "warning" if self.problems else "success"
-        if self.sink is not None:
-            self.sink.line(paint(f"  {self.label}: {done} 件 完了（{detail}）", style))
-            self.sink.progress_end(self.label)
-        elif self.per_file:
-            print(paint(f"  {self.label}: {done} 件 完了（{detail}）", style), flush=True)
-        else:
-            self._draw(final=f"完了（{detail}）", final_style=style)
-            print(flush=True)
-            self._drawn = 0
+        self.view.finish(detail, "warning" if self.problems else "success")
         if Progress.active is self:
             Progress.active = None
 
     def abort(self) -> None:
         """途中で止まったことを表示する（例外や Ctrl+C のとき）。"""
-        elapsed = format_duration(time.monotonic() - self.started)
-        if self.sink is not None:
-            self.sink.line(paint(f"  {self.label}: {self.current}/{self.total} 件で中断（{elapsed}）", "error"))
-            self.sink.progress_end(self.label)
-        elif self.per_file:
-            print(paint(f"  {self.label}: {self.current}/{self.total} 件で中断（{elapsed}）", "error"), flush=True)
-        else:
-            self._draw(final=f"中断（{elapsed}）", final_style="error")
-            print(flush=True)
-            self._drawn = 0
+        self.view.abort(format_duration(time.monotonic() - self.started))
         if Progress.active is self:
             Progress.active = None
 
@@ -411,73 +402,29 @@ class Progress:
     # --- ログの表示との調整（logging_config から呼ぶ） ---
     def clear(self) -> None:
         """上書き中の行を消す（その後に別の行を表示するため）。"""
-        if self.sink is None and not self.per_file and self._drawn:
-            print("\r" + " " * self._drawn + "\r", end="", flush=True)
-            self._drawn = 0
+        self.view.clear()
 
     def redraw(self) -> None:
-        if not self.per_file and self.current:
-            self._draw()
+        self.view.redraw()
 
-    # --- 内部 ---
-    def _percent(self) -> int:
+    # --- 受け手が使う数 ---
+    def percent(self) -> int:
         return int(self.current * 100 / self.total) if self.total else 100
 
-    def _per_file_line(self, name: str, status: str) -> str:
-        width = len(str(self.total))
-        return (f"  [{self.current:>{width}}/{self.total}] {self._percent():3d}%  "
-                f"{_pad(name, self.name_width)}  {_pad(self.label, LABEL_WIDTH)}  {status}")
-
-    def _remaining(self) -> str:
+    def remaining(self) -> str:
+        """残り時間のめやす（"残り 約1分05秒"）。まだ分からなければ空。"""
         elapsed = time.monotonic() - self.started
         if self.current == 0 or self.current >= self.total or elapsed < 1:
             return ""
         return f"残り 約{format_duration(elapsed / self.current * (self.total - self.current))}"
 
-    def _draw(self, final: str = "", final_style: str = "success") -> None:
-        filled = int(BAR_WIDTH * self._percent() / 100)
-        bar = "#" * filled + "-" * (BAR_WIDTH - filled)
-        width = len(str(self.total))
-        head = f"  {_pad(self.label, LABEL_WIDTH)}  "
-        parts = [f"{head}[{bar}] {self._percent():3d}%  {self.current:>{width}}/{self.total}"]
-        if final:
-            parts.append(final)
-        else:
-            remaining = self._remaining()
-            if remaining:
-                parts.append(remaining)
-            parts.append(self._last_name)
-        # 幅は色を付ける前の文字で合わせ、はみ出す分を切ってから色を付ける
-        line = _fit("  ".join(parts), _terminal_width() - 1)
-        shown = _pad(line, self._drawn)
-        if color_enabled():
-            shown = self._colorize(shown, head, bar, final, final_style)
-        print("\r" + shown, end="", flush=True)
-        self._drawn = max(display_width(line), self._drawn)
-
-    @staticmethod
-    def _colorize(line: str, head: str, bar: str, final: str, final_style: str) -> str:
-        """進み具合の行に色を付ける。バーは実行中はシアン、終わったら完了・中断の色。"""
-        bar_text = f"[{bar}]"
-        if line.startswith(head + bar_text):
-            line = head + paint(bar_text, final_style if final else "bar") + line[len(head + bar_text):]
-        if final and final in line:
-            line = line.replace(final, paint(final, final_style), 1)
-        return line
-
-
-def _terminal_width() -> int:
-    return shutil.get_terminal_size((100, 24)).columns
-
 
 def _print_line(text: str) -> None:
     """上書き中の進み具合の行があれば消してから1行表示する。"""
-    active = Progress.active
     if _sink is not None:
         _out(text)
         return
-    if active is not None:
-        active.clear()
-    print(text, flush=True)
-    if active is not None:
-        active.redraw()
+    terminal.print_line(text, Progress.active)
+
+
+from . import terminal  # noqa: E402  terminal は console の関数を使うので、最後に読み込む
