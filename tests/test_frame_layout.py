@@ -54,6 +54,18 @@ def test_top_bottom_icon_only_with_location():
     assert not any(isinstance(x, PlacedIcon) for x in p.layout((1500, 1000), replace(META, location="")).parts)
 
 
+@pytest.mark.parametrize("frame", ["top_bottom.yaml", "top_bottom_left.yaml"])
+@pytest.mark.parametrize("size", [(1500, 1000), (1000, 1500)])
+def test_location_icon_lines_up_with_the_location_row(frame, size):
+    """位置のアイコンは、地名の行の文字（大文字の上端〜ベースライン）と縦の中心がそろう。"""
+    layout = ImageProcessor(FIXTURES / frame).layout(size, META)
+    icon = [p for p in layout.parts if isinstance(p, PlacedIcon)][0]
+    row = [p for p in layout.texts() if p.text == "Chiba, Choshi"][0]
+    _, top, _, bottom = row.font.getbbox("H")
+    text_center = row.y + (top + bottom) / 2
+    assert abs(icon.y + icon.height / 2 - text_center) <= 1
+
+
 def test_logo_is_placed_for_known_maker_only():
     from dataclasses import replace
 
@@ -219,7 +231,8 @@ def test_auto_margin_with_display_scale_converges(tmp_path):
 def test_auto_side_margin_counts_the_beside_icon(tmp_path):
     def edit(d):
         d["margins"].update(right="auto")
-        d["blocks"][0]["beside"] = {"icon": "location", "when": "{location}"}
+        # 1行目は写真の上端にそろえた大きな文字なので、行の高さに収まる大きさにする（大きいと上にはみ出す）
+        d["blocks"][0]["beside"] = {"icon": "location", "when": "{location}", "scale": 1.0}
     layout = ImageProcessor(_write(tmp_path, "right_bottom.yaml", edit)).layout((1500, 1000), META)
     assert layout.warnings == []
     icon = [p for p in layout.parts if isinstance(p, PlacedIcon)][0]
