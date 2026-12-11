@@ -8,6 +8,7 @@ import os
 import shutil
 import subprocess
 import sys
+import tempfile
 from pathlib import Path
 
 import pytest
@@ -57,8 +58,16 @@ def write_jpeg(path: Path, size=(600, 400), color=(30, 90, 160), mode="RGB", icc
     options = {"icc_profile": icc_profile} if icc_profile else {}
     img.save(path, "JPEG", **options)
     if exif:
-        args = [EXIFTOOL, "-q", "-overwrite_original"] + [f"-{k}={v}" for k, v in exif.items()] + [str(path)]
-        subprocess.run(args, check=True)
+        # 引数はファイル（-@）で渡す。Windows の exiftool はコマンドラインの日本語のファイル名を読めないため
+        args = ["-q", "-overwrite_original"] + [f"-{k}={v}" for k, v in exif.items()] + [str(path)]
+        # （引数ファイル自体は、名前に日本語を含まない一時フォルダに置く）
+        fd, argfile = tempfile.mkstemp(suffix=".args")
+        with os.fdopen(fd, "w", encoding="utf-8", newline="\n") as f:
+            f.write("\n".join(args) + "\n")
+        try:
+            subprocess.run([EXIFTOOL, "-charset", "filename=utf8", "-@", argfile], check=True)
+        finally:
+            os.remove(argfile)
     return path
 
 

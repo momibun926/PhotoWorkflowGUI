@@ -1,0 +1,40 @@
+# main への push と PR のたびに pytest を回す。
+# 利用者の環境に合わせて Windows で動かし、exiftool も入れてスキップなしで全件を実行する。
+name: tests
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  pytest:
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: |
+            requirements.txt
+            requirements-dev.txt
+
+      - name: exiftool を入れる
+        run: |
+          choco install exiftool -y --no-progress
+          exiftool -ver
+
+      - name: パッケージを入れる
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements-dev.txt
+
+      - name: pytest
+        env:
+          QT_QPA_PLATFORM: offscreen
+        # -rs: スキップしたテストと理由を一覧に出す（exiftool が見つからずに飛ばされていないか確認するため）
+        run: pytest -rs
