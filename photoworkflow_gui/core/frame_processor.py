@@ -57,7 +57,9 @@ def _load_font(font_list: Tuple[str, ...], size: int) -> Tuple[ImageFont.FreeTyp
     """
     for i, font_name in enumerate(font_list):
         try:
-            return ImageFont.truetype(font_name, size), i
+            # 文字の並べ方は、どの環境でも Pillow の基本の方式（BASIC）にそろえる。
+            # libraqm がある環境（Linux など）では既定が RAQM になり、Windows と文字の位置が少し変わるため
+            return ImageFont.truetype(font_name, size, layout_engine=ImageFont.Layout.BASIC), i
         except OSError:
             logger.debug("フォント読み込み失敗: %s", font_name)
     raise FileNotFoundError(f"指定されたフォントが見つかりません: {list(font_list)}")

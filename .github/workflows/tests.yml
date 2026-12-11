@@ -37,4 +37,16 @@ jobs:
         env:
           QT_QPA_PLATFORM: offscreen
         # -rs: スキップしたテストと理由を一覧に出す（exiftool が見つからずに飛ばされていないか確認するため）
-        run: pytest -rs
+        # --basetemp: フレームの見た目の比較テストが失敗したときの画像を、下の手順で取り出せる場所に置く
+        run: pytest -rs --basetemp="${{ runner.temp }}/pytest"
+
+      - name: 見た目の比較テストの画像を保存する（失敗したときだけ）
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: frame-reference-diffs
+          path: |
+            ${{ runner.temp }}/pytest/**/*_actual.png
+            ${{ runner.temp }}/pytest/**/*_diff.png
+          if-no-files-found: ignore
+          retention-days: 7
