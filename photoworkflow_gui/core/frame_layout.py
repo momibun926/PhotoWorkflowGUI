@@ -6,11 +6,13 @@ frame_processor.ImageProcessor.compose()。
 段階:
   1. 基準の長さ（scale）: 比率で書いた長さの基準。long_side は写真の長辺、display は表示先で横写真と
      同じ大きさに見えるよう決める
-  2. 余白（margins）: 上下左右の長さに、比率をそろえる分（margins.aspect）を足す
+  2. 余白（margins）: 上下左右の長さ（auto はそこに置く部品がちょうど入る幅）に、比率をそろえる分
+     （margins.aspect）を足す
   3. エリア: top / bottom は写真の上と下の余白（キャンバスの幅いっぱい）、left / right は写真の左と右の
      余白（写真の上端から下端まで）
   4. 並べる: ブロックごとに部品を縦に積み、エリアの中で置く。辺に沿った向きは anchor（写真の端が基準）、
      余白の幅の向きは top / bottom なら valign、left / right なら align で決める。文字は常に横書き
+  5. 確かめる: ブロックがエリアからはみ出していれば、warnings に知らせる
 """
 
 from __future__ import annotations
@@ -22,6 +24,16 @@ from PIL import Image, ImageDraw, ImageFont
 
 from . import constants
 from .frame_spec import SIDE_AREAS, Block, FrameSpec, LogoItem, TextItem, parse_aspect, to_px
+
+SIDES = ("top", "bottom", "left", "right")
+AREA_NAMES = {"top": "上", "bottom": "下", "left": "左", "right": "右"}
+
+
+class _Blank(dict):
+    """テンプレートの値が無いとき（余白だけを求めるとき）に、どの項目も空にする。"""
+
+    def __missing__(self, key: str) -> str:
+        return ""
 
 #: scale.basis: display で、収束しないときに打ち切る繰り返し回数
 SCALE_MAX_ITER = 30
@@ -66,6 +78,7 @@ class FrameLayout:
     margins: Dict[str, int]
     reference: int                           # 比率で書いた長さの基準（px）
     parts: List[Part] = field(default_factory=list)
+    warnings: List[str] = field(default_factory=list)   # 余白からはみ出したブロックなど
 
     def texts(self) -> List[PlacedText]:
         return [p for p in self.parts if isinstance(p, PlacedText)]
@@ -101,7 +114,7 @@ class FrameLayouter:
         self._draw = ImageDraw.Draw(Image.new("RGB", (1, 1)))
 
     # ---- 1. 基準の長さ ----
-    def reference(self, w: int, h: int) -> int:
+    def reference(self, w: int, h: int, values: Optional[Mapping[str, str]] = None, make: str = "") -> int:
         """比率で書いた長さ（文字の大きさ・余白・行間・ロゴ）の基準（px）。
 
         display の考え方:
@@ -117,11 +130,11 @@ class FrameLayouter:
         box = parse_aspect(self.spec.scale.display_box or constants.DEFAULT_DISPLAY_BOX)
         ref = float(w)
         for _ in range(SCALE_MAX_ITER):
-            m = self.margins(w, h, ref)
+            m = self.margins(w, h, ref, values=values, make=make)
             canvas_w = w + m["left"] + m["right"]
             canvas_h = h + m["top"] + m["bottom"]
             shown = max(canvas_w, canvas_h * box) if box else canvas_w
-            base = self.margins(w, h, ref, apply_aspect=False)
+            base = self.margins(w, h, ref, apply_aspect=False, values=values, make=make)
             plain_w = ref + base["left"] + base["right"]
             new_ref = shown * ref / plain_w
             if abs(new_ref - ref) < 0.5:
@@ -131,10 +144,13 @@ class FrameLayouter:
         return max(1, int(round(ref)))
 
     # ---- 2. 余白 ----
-    def margins(self, w: int, h: int, reference: float, apply_aspect: bool = True) -> Dict[str, int]:
-        """上下左右の余白（px）。margins.aspect があれば、その比率になるよう余白を足す。"""
+    def margins(self, w: int, h: int, reference: float, apply_aspect: bool = True,
+                values: Optional[Mapping[str, str]] = None, make: str = "") -> Dict[str, int]:
+        """上下左右の余白（px）。auto の辺は、そこに置く部品がちょうど入る幅にする（values はテンプレートの値。
+        無ければ項目を空として求める）。margins.aspect があれば、その比率になるよう余白を足す。"""
         spec = self.spec.margins
-        m = {k: to_px(getattr(spec, k), reference) for k in ("top", "bottom", "left", "right")}
+        m = {k: self._auto_margin(k, reference, values if values is not None else _Blank(), make)
+             if spec.is_auto(k) else to_px(getattr(spec, k), reference) for k in SIDES}
         aspect = spec.aspect
         target = aspect.target(h > w) if (aspect is not None and apply_aspect) else None
         if target:
@@ -160,8 +176,8 @@ class FrameLayouter:
     # ---- 3・4. エリアと並べ方 ----
     def layout(self, w: int, h: int, values: Mapping[str, str], make: str = "") -> FrameLayout:
         """写真の大きさ (w, h) と、テンプレートに入れる値 values から、部品の位置を決める。"""
-        ref = self.reference(w, h)
-        m = self.margins(w, h, ref)
+        ref = self.reference(w, h, values, make)
+        m = self.margins(w, h, ref, values=values, make=make)
         canvas = (w + m["left"] + m["right"], h + m["top"] + m["bottom"])
         image_box = (m["left"], m["top"], m["left"] + w, m["top"] + h)
         result = FrameLayout(canvas, image_box, m, ref)
@@ -172,13 +188,74 @@ class FrameLayouter:
             "left": (0, image_box[1], image_box[0], image_box[3]),
             "right": (image_box[2], image_box[1], canvas[0], image_box[3]),
         }
-        for block in self.spec.blocks:
-            result.parts += self._place_block(block, areas[block.area], image_box, ref, values, make)
+        for number, block in enumerate(self.spec.blocks, 1):
+            parts = self._place_block(block, areas[block.area], image_box, ref, values, make)
+            result.parts += parts
+            warning = self._check_fits(number, block, parts, areas[block.area])
+            if warning:
+                result.warnings.append(warning)
         # ロゴ・アイコンを先に、文字を後に描く（文字が前面に来るように）
         result.parts.sort(key=lambda p: isinstance(p, PlacedText))
         return result
 
-    def _rows(self, block: Block, ref: int, values: Mapping[str, str], make: str) -> List[_Row]:
+    def _auto_margin(self, side: str, ref: float, values: Mapping[str, str], make: str) -> int:
+        """auto の余白: side のエリアに置くブロックが、余白の幅の向きにちょうど入る長さ（外側に padding を空ける）。"""
+        padding = to_px(self.spec.margins.padding, ref)
+        need = 0
+        for block in self.spec.blocks:
+            if block.area != side:
+                continue
+            rows = self._rows(block, ref, values, make)
+            if not rows:
+                continue
+            offset = to_px(block.offset, ref)
+            block_top = min(r.top for r in rows)
+            block_bottom = max(r.bottom for r in rows)
+            if side in SIDE_AREAS:
+                size = max(r.width for r in rows) + self._beside_width(block, block_bottom - block_top, ref, values)
+                align = block.align
+            else:
+                size = block_bottom - block_top
+                align = block.valign
+                if align == "start":
+                    # start は1行目の行の上端を基準に置くので、下側は行の上端からの長さで測る
+                    size = block_bottom
+            if align == "center":
+                need = max(need, size + 2 * (padding + abs(offset)))
+            else:
+                need = max(need, offset + size + padding)
+        return need
+
+    def _beside_width(self, block: Block, block_h: int, ref: float, values: Mapping[str, str]) -> int:
+        """ブロックの横に置くアイコンと、文字との間隔の幅（出さないときは 0）。"""
+        beside = block.beside
+        if beside is None or not beside.when.format_map(values).strip():
+            return 0
+        icon_h = int(block_h * beside.scale)
+        if icon_h <= 2:
+            return 0
+        return to_px(beside.gap, ref) + int(icon_h * 4 * 0.72) // 4
+
+    @staticmethod
+    def _check_fits(number: int, block: Block, parts: List[Part], area: Tuple[int, int, int, int]) -> str:
+        """ブロックの部品がエリアからはみ出していれば、その説明（収まっていれば空）。"""
+        if not parts:
+            return ""
+        boxes = [_box(p) for p in parts]
+        over = {
+            "上": area[1] - min(b[1] for b in boxes),
+            "下": max(b[3] for b in boxes) - area[3],
+            "左": area[0] - min(b[0] for b in boxes),
+            "右": max(b[2] for b in boxes) - area[2],
+        }
+        worst = max(over, key=lambda k: over[k])
+        if over[worst] <= 0:
+            return ""
+        side = AREA_NAMES[block.area]
+        return (f"{number}番目のブロック（{side}の余白）が余白から{worst}へ {over[worst]}px はみ出しています。"
+                f"margins.{block.area} を広げるか auto にするか、文字を小さくしてください")
+
+    def _rows(self, block: Block, ref: float, values: Mapping[str, str], make: str) -> List[_Row]:
         rows: List[_Row] = []
         y_rel = 0
         for item in block.items:
@@ -288,3 +365,13 @@ class FrameLayouter:
         if align == "end":
             return end - offset - size
         return start + (end - start - size) // 2 + offset
+
+
+def _box(part: Part) -> Tuple[int, int, int, int]:
+    """部品が実際に描かれる範囲 (left, top, right, bottom)。"""
+    if isinstance(part, PlacedText):
+        left, top, right, bottom = part.font.getbbox(part.text)
+        return part.x + left, part.y + top, part.x + right, part.y + bottom
+    if isinstance(part, PlacedLogo):
+        return part.x, part.y, part.x + part.image.width, part.y + part.image.height
+    return part.x, part.y, part.x + int(part.height * 4 * 0.72) // 4, part.y + part.height

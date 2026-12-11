@@ -52,6 +52,8 @@ def test_legacy_format_is_rejected(tmp_path):
     (lambda d: d["blocks"][0].update(align="start"), "valign で書きます"),
     (lambda d: d["blocks"][0].update(area="left", valign="start"), "align で書きます"),
     (lambda d: d["blocks"][0].update(area="right", align="left"), "align"),
+    (lambda d: d["blocks"][0]["items"][0].update(size="auto"), "長さ"),
+    (lambda d: d["margins"].update(top="wide"), "auto"),
     (lambda d: d["blocks"][0]["items"][0].update(font="bold"), "fonts にないフォント"),
     (lambda d: d["blocks"][0]["items"][0].update(color="red"), "colors にない色"),
     (lambda d: d["blocks"][0]["items"][0].update(size="12pt"), "長さ"),
@@ -71,6 +73,13 @@ def test_side_area_block():
     spec = _parse(lambda d: d["blocks"][0].update(area="right", align="end", anchor="end"))
     block = spec.blocks[0]
     assert (block.area, block.anchor, block.align, block.valign) == ("right", "end", "end", "center")
+
+
+def test_auto_margins():
+    spec = _parse(lambda d: d["margins"].update(right="auto", bottom="auto", padding="12px"))
+    assert spec.margins.is_auto("right") and spec.margins.is_auto("bottom") and not spec.margins.is_auto("top")
+    assert spec.margins.padding == "12px"
+    assert _parse(lambda d: None).margins.padding == 0.02
 
 
 def test_px_and_ratio_lengths():

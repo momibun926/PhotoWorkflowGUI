@@ -29,6 +29,11 @@
   - 余白の幅の向きの位置は、top / bottom では valign（縦）、left / right では align（横）で決める
   - 文字はどのエリアでも横書き
 
+余白の auto:
+  - margins の top / bottom / left / right に auto と書くと、その余白はそこに置いた部品がちょうど入る幅になる
+    （部品の外側に margins.padding の距離を空ける）。写真ごとに文字の長さが違えば、余白も写真ごとに変わる
+  - auto ではない余白から部品がはみ出すときは、配置の結果（FrameLayout.warnings）で知らせる
+
 古い書き方（version が無いもの）は読まない。開いたときは、見本の場所を添えたエラーにする。
 """
 
@@ -44,6 +49,11 @@ VERSION = 2
 
 #: 長さ。数値は基準の長さ（写真の長辺、または scale.basis: display の値）に対する比率、"80px" はピクセル数
 Length = Union[float, int, str]
+
+#: 余白の長さの代わりに書くと、置いた部品がちょうど入る幅にする
+AUTO = "auto"
+#: auto の余白で、部品の外側に空ける距離の既定値
+DEFAULT_PADDING = 0.02
 
 AREAS = ("top", "bottom", "left", "right")
 SIDE_AREAS = ("left", "right")
@@ -114,11 +124,17 @@ class Aspect:
 
 @dataclass(frozen=True)
 class Margins:
+    """上下左右の余白。長さか auto（置いた部品がちょうど入る幅）。"""
+
     top: Length = 0
     bottom: Length = 0
     left: Length = 0
     right: Length = 0
     aspect: Optional[Aspect] = None
+    padding: Length = DEFAULT_PADDING    # auto の余白で、部品の外側に空ける距離
+
+    def is_auto(self, side: str) -> bool:
+        return getattr(self, side) == AUTO
 
 
 @dataclass(frozen=True)
@@ -284,9 +300,10 @@ class _Reader:
             raise self.fail(where, f"{' / '.join(choices)} のどれかです（今の値: {value!r}）")
         return str(value)
 
-    def length(self, value: Any, where: str) -> Length:
+    def length(self, value: Any, where: str, allow_auto: bool = False) -> Length:
+        hint = "長さは数値（比率）か \"80px\"" + ("、auto" if allow_auto else "") + " で書いてください"
         if isinstance(value, bool):
-            raise self.fail(where, "長さは数値（比率）か \"80px\" で書いてください")
+            raise self.fail(where, hint)
         if isinstance(value, (int, float)):
             return value
         if isinstance(value, str) and value.strip().lower().endswith("px"):
@@ -296,7 +313,7 @@ class _Reader:
                 pass
             else:
                 return value.strip()
-        raise self.fail(where, f"長さは数値（比率）か \"80px\" で書いてください（今の値: {value!r}）")
+        raise self.fail(where, f"{hint}（今の値: {value!r}）")
 
     def optional_length(self, value: Any, where: str) -> Optional[Length]:
         return None if value is None else self.length(value, where)
@@ -351,14 +368,16 @@ def parse_frame_spec(data: Any, source: str = "フレームの設定", path: Opt
         scale = Scale(r.choice(s.get("basis", "long_side"), "scale.basis", BASES),
                       None if s.get("display_box") is None else r.text(s["display_box"], "scale.display_box"))
 
-    m = r.mapping(top["margins"], "margins", ("top", "bottom", "left", "right", "aspect"))
+    m = r.mapping(top["margins"], "margins", ("top", "bottom", "left", "right", "aspect", "padding"))
     aspect = None
     if m.get("aspect") is not None:
         a = r.mapping(m["aspect"], "margins.aspect", ("ratio", "portrait", "fill"), ("ratio",))
         aspect = Aspect(r.text(a["ratio"], "margins.aspect.ratio"),
                         None if a.get("portrait") is None else r.text(a["portrait"], "margins.aspect.portrait"),
                         r.choice(a.get("fill", "center"), "margins.aspect.fill", FILLS))
-    margins = Margins(*(r.length(m.get(k, 0), f"margins.{k}") for k in ("top", "bottom", "left", "right")),
+    margins = Margins(*(AUTO if m.get(k) == AUTO else r.length(m.get(k, 0), f"margins.{k}", allow_auto=True)
+                        for k in ("top", "bottom", "left", "right")),
+                      padding=r.length(m.get("padding", DEFAULT_PADDING), "margins.padding"),
                       aspect=aspect)
 
     if not isinstance(top["blocks"], list) or not top["blocks"]:

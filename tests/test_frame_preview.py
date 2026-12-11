@@ -14,6 +14,19 @@ def test_render_sample_adds_frame():
     assert img.height > 1000  # 見本 1500x1000 に余白が付く
 
 
+def test_preview_note_tells_overflow(tmp_path):
+    import yaml
+
+    from conftest import FIXTURES
+
+    data = yaml.safe_load((FIXTURES / "right_bottom.yaml").read_text(encoding="utf-8"))
+    data["margins"]["right"] = 0.05
+    path = tmp_path / "narrow.yaml"
+    path.write_text(yaml.safe_dump(data, allow_unicode=True), encoding="utf-8")
+    _, note = render_preview(path, None)
+    assert "見本" in note and "はみ出しています" in note
+
+
 @requires_exiftool
 def test_preview_uses_photos_and_writes_nothing(qtbot, tmp_path):
     note_dir = tmp_path / "to_note"

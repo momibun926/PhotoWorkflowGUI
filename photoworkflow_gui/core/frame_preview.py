@@ -75,4 +75,7 @@ def render_preview(yaml_path: Path, photo: Optional[Path], config: Any = None) -
             # {location} を使うフレームなら、位置情報から地名を調べる（使わないフレームでは何もしない）
             meta = processor.with_location(meta)
     img.thumbnail((PREVIEW_LONG_SIDE, PREVIEW_LONG_SIDE))
-    return processor.compose(img, meta, photo.name if photo else "sample"), note
+    image, warnings = processor.compose_checked(img, meta, photo.name if photo else "sample")
+    # 余白からはみ出したブロックがあれば、ひとことに添える
+    note = " ".join([note] + warnings).strip()
+    return image, note
