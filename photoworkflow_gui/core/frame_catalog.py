@@ -19,6 +19,7 @@ from pathlib import Path
 from typing import Any, Iterable, List, Optional
 
 from .config_manager import APP_DIR, resolve_relative_path
+from .frame_spec import load_frame_spec
 
 FRAMES_DIR: Path = APP_DIR / "frames"
 
@@ -38,18 +39,17 @@ class FrameEntry:
 
 
 def display_name(path: Path) -> str:
-    """ファイル名から画面に出す名前を作る（custom_example.yaml → "Custom"）。"""
-    return path.stem.replace("_example", "").replace("_", " ").title()
+    """画面に出す名前。YAML の name、読めなければファイル名から作る（custom_example.yaml → "Custom"）。"""
+    try:
+        return load_frame_spec(path).name
+    except Exception:  # noqa: BLE001  読めないフレームも選択肢には出す（選んで実行したときに理由が出る）
+        return path.stem.replace("_example", "").replace("_", " ").title()
 
 
 def output_dir_name(path: Path) -> str:
-    """フレームの YAML の output.dir_name（フレーム付き画像を入れるフォルダの名前）。読めなければ空。"""
+    """フレームの YAML の output.dir（フレーム付き画像を入れるフォルダの名前）。読めなければ空。"""
     try:
-        import yaml
-
-        with open(path, encoding="utf-8") as f:
-            data = yaml.safe_load(f) or {}
-        return str((data.get("output") or {}).get("dir_name") or "")
+        return load_frame_spec(path).output.dir
     except Exception:  # noqa: BLE001  名前が読めなければ空（呼ぶ側でフォルダを除外しないだけ）
         return ""
 

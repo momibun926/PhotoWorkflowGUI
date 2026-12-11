@@ -1,7 +1,8 @@
 """フレーム付与: 写真にフレーム（余白・撮影データの文字・ロゴ）を付ける。
 
-見た目は YAML（standard.yaml など）で決める。出力は元の写真と同じフォルダの下の
-output.dir_name フォルダに、output.prefix + 元のファイル名 で保存する。
+見た目はフレームの YAML（frames/standard.yaml など。書き方は frame_spec.py）で決める。配置は
+frame_layout.py が決め、ここは描いて保存する。出力は元の写真と同じフォルダの下の output.dir フォルダに、
+output.prefix + 元のファイル名 で保存する。
 
 単独でも実行できる:
     python -m photoworkflow_gui.core.frame_processor <画像ファイルまたはフォルダ> [YAMLのパス]
@@ -14,10 +15,8 @@ from concurrent.futures import ProcessPoolExecutor, as_completed
 from concurrent.futures.process import BrokenProcessPool
 from dataclasses import asdict, replace
 from datetime import datetime
-from functools import lru_cache
 from pathlib import Path
-from types import SimpleNamespace
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Dict, List, Optional, Tuple
 
 from PIL import Image, ImageDraw, ImageFont, ImageOps
 
@@ -26,10 +25,13 @@ if __package__ in (None, ""):
     sys.exit("このファイルは、main.py のあるフォルダで python -m photoworkflow_gui.core.frame_processor として実行してください")
 
 from . import console, constants
+from .config_manager import APP_DIR, resolve_relative_path
 from .events import FrameResult
-from .config_manager import APP_DIR, YamlConfigManager, resolve_relative_path
 from .exif_utils import ExifReader, PhotoMetadata
 from .exiftool_client import path_key
+from .font_catalog import FONT_DIR_NAME, FontCatalog, load_font
+from .frame_layout import FrameLayout, FrameLayouter, PlacedIcon, PlacedLogo, PlacedText
+from .frame_spec import FrameSpec, FrameSpecError, LogoItem, load_frame_spec
 from .logging_config import ON_SCREEN, setup_logging
 from .reverse_geocoder import ReverseGeocoder
 
@@ -47,25 +49,6 @@ class _SafeDict(dict):
         return ""
 
 
-@lru_cache(maxsize=64)
-def _load_font(font_list: Tuple[str, ...], size: int) -> Tuple[ImageFont.FreeTypeFont, int]:
-    """候補を順に試して最初に読み込めたフォントと、その候補の番号を返す。
-
-    同じフォント・サイズを写真ごと・行ごとに読み直さないよう、結果をキャッシュする。
-
-    Raises:
-        FileNotFoundError: どの候補も読み込めない場合
-    """
-    for i, font_name in enumerate(font_list):
-        try:
-            # 文字の並べ方は、どの環境でも Pillow の基本の方式（BASIC）にそろえる。
-            # libraqm がある環境（Linux など）では既定が RAQM になり、Windows と文字の位置が少し変わるため
-            return ImageFont.truetype(font_name, size, layout_engine=ImageFont.Layout.BASIC), i
-        except OSError:
-            logger.debug("フォント読み込み失敗: %s", font_name)
-    raise FileNotFoundError(f"指定されたフォントが見つかりません: {list(font_list)}")
-
-
 def _default_workers() -> int:
     return max(1, min(DEFAULT_MAX_WORKERS, os.cpu_count() or 1))
 
@@ -73,22 +56,29 @@ def _default_workers() -> int:
 class ImageProcessor:
     """写真にフレームと撮影データを付けるクラス。"""
 
-    def __init__(self, config_path: Path, app_config=None) -> None:
+    def __init__(self, config_path: Path, app_config=None, fonts: Optional[FontCatalog] = None) -> None:
         """
         Args:
             config_path: フレームのレイアウト設定（YAML）のパス
             app_config: ConfigManager（config.json）。exiftool のパス、対象拡張子、
                 並列数（frame.workers）に使う。None なら既定値
+            fonts: フォントの一覧。None なら YAML のフォルダ → アプリのフォルダの fonts/ から探す
+        Raises:
+            FileNotFoundError: YAML がない
+            FrameSpecError: YAML の書き方が正しくない
         """
         self.config_path = Path(config_path)
         if not self.config_path.exists():
             raise FileNotFoundError(constants.ERROR_MESSAGES["config_not_found"].format(config_path))
-        self.config = YamlConfigManager(self.config_path)
+        self.spec: FrameSpec = load_frame_spec(self.config_path)
         self.app_config = app_config
+        self.fonts = fonts or FontCatalog([self.config_path.parent / FONT_DIR_NAME, APP_DIR / FONT_DIR_NAME])
+        self.layouter = FrameLayouter(self.spec, self._font, self._logo)
         # exiftool はメタデータを読むとき（run）だけ必要。並列処理用のプロセスでは作らない
         self._exif_reader: Optional[ExifReader] = None
-        # 代わりのフォントを使った旨の警告を出したフォント（写真ごとに同じ警告を出さないため）
-        self._warned_fonts: set = set()
+        # 知らせたこと（フォント・ロゴが見つからない）を写真ごとに繰り返さないため
+        self._warned: set = set()
+        self._logos: Dict[Path, Image.Image] = {}
         # 直前の run で、フレーム付き画像が作成済みのため飛ばした写真の数
         self.last_skipped = 0
         # 地名（{location}）を求める逆ジオコーダー。テンプレートで {location} を使うときだけ作る
@@ -101,83 +91,11 @@ class ImageProcessor:
             self._exif_reader = ExifReader(config=self.app_config)
         return self._exif_reader
 
-    # ------------------------------------------------------------------
-    # 設定値の読み取り
-    # ------------------------------------------------------------------
-    def _section(self, name: str):
-        """YAML のトップレベルのセクション。無ければ None。"""
-        return getattr(self.config, name, None)
-
-    @staticmethod
-    def _opt(section, key: str, default=None):
-        """セクション内の任意の項目。セクション自体が None でも default を返す。"""
-        if section is None:
-            return default
-        return getattr(section, key, default)
-
-    @staticmethod
-    def _to_px(value, long_side: int, default: int = 0) -> int:
-        """長さの設定値をピクセル数にする。
-
-        - 数値（例: 0.02）/ 文字列 "0.02": 写真の長辺に対する比率
-        - 文字列 "120px": ピクセル数
-        """
-        if value is None:
-            return default
-        if isinstance(value, str):
-            v = value.strip().lower()
-            if v.endswith("px"):
-                return int(float(v[:-2]))
-            return int(long_side * float(v))
-        return int(long_side * float(value))
-
-    def _calculate_font_size(self, long_side: int, config_val) -> int:
-        """文字サイズ（px）。"40px" なら px、数値なら fonts.size_type に従う（"px" 以外は長辺に対する比率）。"""
-        if isinstance(config_val, str) and config_val.strip().lower().endswith("px"):
-            return int(float(config_val.strip()[:-2]))
-        size_type = self._opt(self._section("fonts"), "size_type", "ratio")
-        if size_type == "px":
-            return int(config_val)
-        return int(long_side * float(config_val))
-
-    def _get_font(self, font_list: List[str], size: int) -> ImageFont.FreeTypeFont:
-        """候補の中で最初に読み込めたフォント。1番目の候補が使えなかった場合は1回だけ警告する。"""
-        try:
-            font, used = _load_font(tuple(font_list), size)
-        except FileNotFoundError as e:
-            logger.error("%s", e)
-            raise
-        if used > 0 and font_list[0] not in self._warned_fonts:
-            # 代わりのフォントでは見た目が変わるため知らせる
-            self._warned_fonts.add(font_list[0])
-            logger.warning("フォント %s が見つからないため %s を使用します", font_list[0], font_list[used])
-        return font
-
-    def _resolve_font_list(self, font_spec) -> List[str]:
-        """行ごとの font 指定をフォント候補のリストにする。
-
-        - "bold" / "regular" など fonts セクションのキー名 → そのリスト
-        - "fonts/xxx.ttf" のようなパス → [そのパス]
-        - リスト → そのまま
-        """
-        if isinstance(font_spec, list):
-            candidates = font_spec
-        else:
-            named = self._opt(self._section("fonts"), str(font_spec))
-            if isinstance(named, list):
-                candidates = named
-            elif isinstance(named, str):
-                candidates = [named]
-            else:
-                candidates = [font_spec]
-        return [self._resolve_font_entry(str(f)) for f in candidates]
-
-    def _resolve_color(self, color_spec, default: str) -> str:
-        """色指定。"main" / "sub" など colors のキー名、または "#RRGGBB" などの色。"""
-        if color_spec is None:
-            return default
-        named = self._opt(self._section("colors"), str(color_spec))
-        return named if isinstance(named, str) else str(color_spec)
+    def _warn_once(self, key: str, message: str, level: int = logging.WARNING) -> None:
+        if key in self._warned:
+            return
+        self._warned.add(key)
+        logger.log(level, message)
 
     def _resolve_path(self, path_str: str) -> Path:
         """相対パスを、YAML のあるフォルダ → アプリのフォルダ（main.py のある場所）の順に探す。
@@ -187,158 +105,85 @@ class ImageProcessor:
         """
         return resolve_relative_path(path_str, [self.config_path.parent, APP_DIR])
 
-    def _resolve_font_entry(self, font: str) -> str:
-        """フォント候補1件。ファイルとして見つかればフルパスにする。
-
-        見つからないもの（"arialbd.ttf" のような OS にインストール済みのフォント名）は
-        そのまま返し、Pillow に OS のフォントフォルダから探させる。
-        """
-        resolved = self._resolve_path(font)
-        return str(resolved) if resolved.is_file() else str(font)
+    # ------------------------------------------------------------------
+    # フォント・ロゴ（配置から呼ばれる）
+    # ------------------------------------------------------------------
+    def _font(self, name: str, size: int):
+        """fonts の名前と大きさ（px）からフォントを読む。ファミリーが無ければ Pillow の既定のフォントにして知らせる。"""
+        ref = self.spec.fonts[name]
+        face = self.fonts.find(ref.family, ref.weight)
+        if face is None:
+            self._warn_once(f"font:{ref.family}", f"フォント「{ref.family}」が fonts フォルダにないため、"
+                                                  "既定のフォントで作ります")
+            return ImageFont.load_default(size)
+        if face.weight != ref.weight:
+            self._warn_once(f"weight:{ref.family}:{ref.weight}",
+                            f"フォント「{ref.family}」に太さ {ref.weight} がないため、{face.weight}（{face.style}）を使います",
+                            logging.INFO)
+        return load_font(str(face.path), size)
 
     @staticmethod
-    def _parse_aspect(value) -> Optional[float]:
-        """"4:5" や 1.5 のような指定を 幅/高さ の比にする。未指定は None。"""
-        if value in (None, "", "none", "None", False):
+    def _maker_slug(make: str) -> str:
+        """EXIF の Make からファイル名用の短い名前を作る（"NIKON CORPORATION" → "nikon"、"Google" → "google"）。"""
+        words = "".join(c if c.isalnum() else " " for c in make.lower()).split()
+        return words[0] if words else ""
+
+    def select_logo(self, item: LogoItem, make: str) -> Optional[Path]:
+        """使うロゴのファイル。
+
+        1. makers のキー（"nikon" など）が Make に含まれていれば、そのファイル
+        2. 無ければ dir の中の「メーカー名.png」（"NIKON CORPORATION" → nikon.png、"Google" → google.png）
+        3. それも無ければ fallback（未指定ならロゴなし）
+        """
+        base = self._resolve_path(item.dir)
+        make_l = make.lower()
+        slug = self._maker_slug(make)
+        # 1. makers（長いキーから順に照合して、"om" が別の名前の一部に当たるのを避ける）
+        for key in sorted(item.makers, key=len, reverse=True):
+            if not make_l or key.lower() not in make_l:
+                continue
+            path = base / item.makers[key]
+            if path.is_file():
+                return path
+            self._warn_once(f"logo:{make}", f"logo.makers.{key} のロゴファイルが見つかりません: {path}", logging.INFO)
+            break
+        # 2. メーカー名から自動で探す
+        if slug:
+            for ext in constants.LOGO_EXTENSIONS:
+                path = base / f"{slug}{ext}"
+                if path.is_file():
+                    return path
+        # 3. どれにも当たらないとき
+        if item.fallback:
+            path = base / item.fallback
+            if path.is_file():
+                return path
+            self._warn_once("logo:__fallback__", f"logo.fallback のロゴファイルが見つかりません: {path}", logging.INFO)
+        self._warn_once(f"logo:{make}",
+                        f"メーカー「{make or '不明'}」のロゴがありません（{base / (slug or '?')}.png を置くとロゴが入ります）",
+                        logging.INFO)
+        return None
+
+    def _logo(self, item: LogoItem, make: str) -> Optional[Image.Image]:
+        path = self.select_logo(item, make)
+        if path is None:
             return None
-        if isinstance(value, (int, float)):
-            return float(value)
-        text = str(value).strip()
-        if ":" in text:
-            w_str, h_str = text.split(":", 1)
-            return float(w_str) / float(h_str)
-        return float(text)
+        if path not in self._logos:
+            try:
+                with Image.open(path) as img:
+                    self._logos[path] = img.convert("RGBA")
+            except OSError as e:
+                self._warn_once(f"logo-open:{path}", f"ロゴを開けません: {path} ({e})")
+                return None
+        return self._logos[path]
 
     # ------------------------------------------------------------------
-    # レイアウト計算
+    # テンプレートに入れる値
     # ------------------------------------------------------------------
-    #: scaling.basis: display で、収束しないときに打ち切る繰り返し回数
-    _SCALE_MAX_ITER = 30
-
-    def _scale_reference(self, w: int, h: int) -> int:
-        """比率で書いた長さ（文字サイズ・余白・行間・ロゴなど）の基準にする長さ（px）。
-
-        - scaling.basis: long_side（既定）… 写真の長辺。従来どおり
-        - scaling.basis: display … 表示先（note など）で横写真と同じ大きさに見えるように決める
-
-        display の考え方:
-            note などは画像を「記事の幅」に合わせて縮小し、縦長の画像は さらに
-            scaling.display_box（note は 幅:高さ = 4:5）の枠に収まるよう小さく表示する。
-            そこで、出来上がるキャンバスの「表示上の大きさ」
-                D = max(キャンバス幅, キャンバス高さ × display_box)
-            が、「写真の幅が基準の長さと同じ横写真」のキャンバス幅と同じになるよう基準を決める。
-            横写真ではこれは写真の幅（= 長辺）になるので、横写真の見た目は従来と変わらない。
-            余白も基準に比例して変わるため、少しずつ近づけて求める。
-        """
-        long_side = max(w, h)
-        scaling = self._section("scaling")
-        if self._opt(scaling, "basis", "long_side") != "display":
-            return long_side
-
-        box = self._parse_aspect(self._opt(scaling, "display_box", constants.DEFAULT_DISPLAY_BOX))
-        ref = float(w)
-        for _ in range(self._SCALE_MAX_ITER):
-            m = self._compute_margins(w, h, ref)
-            canvas_w = w + m["left"] + m["right"]
-            canvas_h = h + m["top"] + m["bottom"]
-            shown = max(canvas_w, canvas_h * box) if box else canvas_w
-            # aspect_ratio で足す分を除いた、左右の余白だけのキャンバス幅
-            base = self._compute_margins(w, h, ref, apply_aspect=False)
-            plain_w = ref + base["left"] + base["right"]
-            new_ref = shown * ref / plain_w
-            if abs(new_ref - ref) < 0.5:
-                ref = new_ref
-                break
-            ref = new_ref
-        return max(1, int(round(ref)))
-
-    def _compute_margins(self, w: int, h: int, long_side, apply_aspect: bool = True) -> Dict[str, int]:
-        """上下左右の余白（px）。
-
-        1. 旧形式の ratios.side_margin（上・左・右）/ ratios.bottom_margin（下）を基準にする
-        2. canvas.margins.top/bottom/left/right があれば上書きする
-        3. canvas.aspect_ratio があれば、その比率になるよう余白を足す（apply_aspect=False なら足さない）
-
-        Args:
-            long_side: 比率で書いた余白の基準の長さ（_scale_reference の値）
-        """
-        ratios = self._section("ratios")
-        side = self._to_px(self._opt(ratios, "side_margin", 0), long_side)
-        bottom = self._to_px(self._opt(ratios, "bottom_margin", 0), long_side)
-        m = {"top": side, "bottom": bottom, "left": side, "right": side}
-
-        canvas = self._section("canvas")
-        margins = self._opt(canvas, "margins")
-        for key in m:
-            val = self._opt(margins, key)
-            if val is not None:
-                m[key] = self._to_px(val, long_side)
-
-        aspect = self._opt(canvas, "aspect_ratio")
-        if h > w and self._opt(canvas, "aspect_ratio_portrait") is not None:
-            aspect = self._opt(canvas, "aspect_ratio_portrait")
-        target = self._parse_aspect(aspect) if apply_aspect else None
-        if target:
-            cw = w + m["left"] + m["right"]
-            ch = h + m["top"] + m["bottom"]
-            if cw / ch < target:
-                # 横幅が足りない → 左右に均等に足す
-                extra = round(ch * target) - cw
-                m["left"] += extra // 2
-                m["right"] += extra - extra // 2
-            elif cw / ch > target:
-                # 高さが足りない → aspect_fill に従って上下に足す
-                extra = round(cw / target) - ch
-                fill = self._opt(canvas, "aspect_fill", "center")
-                if fill == "bottom":
-                    m["bottom"] += extra
-                elif fill == "top":
-                    m["top"] += extra
-                else:
-                    m["top"] += extra // 2
-                    m["bottom"] += extra - extra // 2
-        return m
-
-    def _line_specs(self) -> List[Dict[str, Any]]:
-        """描画する行の設定。layout.lines があればそれを、なければ旧形式の top/bottom の2行を使う。"""
-        layout = self._section("layout")
-        fonts = self._section("fonts")
-        colors = self._section("colors")
-        lines = self._opt(layout, "lines")
-        if lines:
-            specs = []
-            for i, ln in enumerate(lines):
-                # 1行目は bold・main、2行目以降は regular・sub を既定にする（旧形式と同じ見た目）
-                default_color = self._opt(colors, "main" if i == 0 else "sub", "#000000")
-                specs.append({
-                    "text": str(self._opt(ln, "text", "")),
-                    "fonts": self._resolve_font_list(self._opt(ln, "font", "bold" if i == 0 else "regular")),
-                    "size": self._opt(ln, "size", self._opt(fonts, "main_size" if i == 0 else "sub_size", 0.015)),
-                    "color": self._resolve_color(self._opt(ln, "color"), default_color),
-                    "align": self._opt(ln, "align"),
-                    "spacing": self._opt(ln, "spacing"),
-                })
-            return specs
-        return [
-            {"text": layout.top, "fonts": self._resolve_font_list(list(fonts.bold)), "size": fonts.main_size,
-             "color": colors.main, "align": None, "spacing": None},
-            {"text": layout.bottom, "fonts": self._resolve_font_list(list(fonts.regular)), "size": fonts.sub_size,
-             "color": colors.sub, "align": None, "spacing": None},
-        ]
-
-    def _line_spacing_px(self, long_side: int) -> int:
-        """行の上端から次の行の上端までの距離（px）。layout.line_spacing、なければ旧形式の line_spacing_px。"""
-        layout = self._section("layout")
-        val = self._opt(layout, "line_spacing")
-        if val is not None:
-            return self._to_px(val, long_side)
-        return int(self._opt(layout, "line_spacing_px", constants.DEFAULT_LINE_SPACING_PX))
-
     def _use_35mm_focal_length(self, make: str) -> bool:
         """focal_length.equivalent_35mm のどれかが メーカー名に含まれていれば True（大文字小文字は区別しない）。"""
-        makers = self._opt(self._section("focal_length"), "equivalent_35mm") or []
         make_l = make.lower()
-        return bool(make_l) and any(str(m).lower() in make_l for m in makers)
+        return bool(make_l) and any(m.lower() in make_l for m in self.spec.focal_length.equivalent_35mm)
 
     @staticmethod
     def _crop_factor(meta: PhotoMetadata) -> Optional[float]:
@@ -357,184 +202,25 @@ class ImageProcessor:
         - focal_length.show_equivalent:
             crop（既定）: 35mmより小さいセンサー（Nikon DX など）だけ "35mm (52.5mm)"。FX は "35mm"
             always: 換算値があれば常に付ける / never: 付けない
-        書き方は focal_length.equivalent_format（既定 "{focal_length}mm ({focal_length_35mm}mm)"）
         """
-        cfg = self._section("focal_length")
+        cfg = self.spec.focal_length
         if meta.focal_length_35mm and self._use_35mm_focal_length(meta.make):
             return f"{meta.focal_length_35mm}mm"
         plain = f"{meta.focal_length}mm"
-        mode = self._opt(cfg, "show_equivalent", constants.FOCAL_LENGTH_SHOW_EQUIVALENT)
-        if not meta.focal_length_35mm or mode == "never":
+        if not meta.focal_length_35mm or cfg.show_equivalent == "never":
             return plain
-        if mode != "always":
+        if cfg.show_equivalent != "always":
             factor = self._crop_factor(meta)
             if factor is None or factor < constants.CROP_FACTOR_THRESHOLD:
                 return plain
-        fmt = self._opt(cfg, "equivalent_format", constants.FOCAL_LENGTH_EQUIVALENT_FORMAT)
-        return str(fmt).format_map(_SafeDict(focal_length=meta.focal_length, focal_length_35mm=meta.focal_length_35mm))
+        return cfg.equivalent_format.format_map(
+            _SafeDict(focal_length=meta.focal_length, focal_length_35mm=meta.focal_length_35mm))
 
-    @staticmethod
-    def _maker_slug(make: str) -> str:
-        """EXIF の Make からファイル名用の短い名前を作る（"NIKON CORPORATION" → "nikon"、"Google" → "google"）。"""
-        words = "".join(c if c.isalnum() else " " for c in make.lower()).split()
-        return words[0] if words else ""
-
-    def _select_logo(self, cfg, make: str) -> Tuple[Optional[Path], Any]:
-        """使うロゴのファイルと、そのロゴ用の設定を決める。
-
-        - logo.dir が無い: 従来どおり logo.path の1枚を全写真に使う
-        - logo.dir がある: メーカーで切り替える
-            1. logo.makers のキー（"nikon" など）が Make に含まれていれば、そのファイル
-               （値に file と大きさ・位置を書けば、そのロゴだけ設定を上書きできる）
-            2. 無ければ logo.dir の中の「メーカー名.png」（"NIKON CORPORATION" → nikon.png、"Google" → google.png）
-            3. それも無ければ logo.fallback（未指定ならロゴなし）
-
-        Returns:
-            (ロゴのパス or None, ロゴの設定)。None ならロゴを描かない
-        """
-        logo_dir = self._opt(cfg, "dir")
-        if not logo_dir:
-            path = self._resolve_path(self._opt(cfg, "path", constants.LOGO_FILENAME))
-            if not path.exists():
-                logger.debug("ロゴファイルが見つかりません: %s", path)
-                return None, cfg
-            return path, cfg
-
-        base = self._resolve_path(logo_dir)
-        make_l = make.lower()
-        slug = self._maker_slug(make)
-
-        # 1. logo.makers（長いキーから順に照合して、"om" が別の名前の一部に当たるのを避ける）
-        makers = self._opt(cfg, "makers")
-        entries = vars(makers) if isinstance(makers, SimpleNamespace) else {}
-        for key in sorted(entries, key=len, reverse=True):
-            if not make_l or str(key).lower() not in make_l:
-                continue
-            entry = entries[key]
-            if isinstance(entry, SimpleNamespace):
-                overrides = {k: v for k, v in vars(entry).items() if k in constants.LOGO_MAKER_OVERRIDE_KEYS}
-                cfg = SimpleNamespace(**{**vars(cfg), **overrides})
-                file = getattr(entry, "file", None) or f"{slug}.png"
-            else:
-                file = str(entry)
-            path = base / file
-            if path.is_file():
-                return path, cfg
-            self._warn_logo_once(make, f"logo.makers.{key} のロゴファイルが見つかりません: {path}")
-            break
-
-        # 2. メーカー名から自動で探す
-        if slug:
-            for ext in constants.LOGO_EXTENSIONS:
-                path = base / f"{slug}{ext}"
-                if path.is_file():
-                    return path, cfg
-
-        # 3. どれにも当たらないとき
-        fallback = self._opt(cfg, "fallback")
-        if fallback:
-            path = base / str(fallback)
-            if path.is_file():
-                return path, cfg
-            self._warn_logo_once("__fallback__", f"logo.fallback のロゴファイルが見つかりません: {path}")
-        self._warn_logo_once(
-            make, f"メーカー「{make or '不明'}」のロゴがありません（{base / (slug or '?')}.png を置くとロゴが入ります）"
-        )
-        return None, cfg
-
-    def _warn_logo_once(self, key: str, message: str) -> None:
-        """ロゴが見つからないことを、同じメーカーについて1回だけ知らせる。"""
-        warned = self.__dict__.setdefault("_logo_warned", set())
-        if key in warned:
-            return
-        warned.add(key)
-        logger.info(message)
-
-    def _draw_logo(self, canvas: Image.Image, main_fs: int, long_side: int,
-                   img_box: tuple, area: tuple, text_box: Optional[tuple], make: str = "") -> None:
-        """ロゴを描く。ロゴが無い・描けない場合もフレーム処理は続ける。
-
-        Args:
-            main_fs: 1行目の文字サイズ（ロゴの高さの基準）
-            img_box: 写真の (left, top, right, bottom)
-            area: 文字エリアの (top, bottom)
-            text_box: 文字全体の (left, top, right, bottom)。text_left / text_right 配置に使う
-            make: EXIF のメーカー名（logo.dir を指定したときのロゴの切り替えに使う）
-        """
-        cfg = self._section("logo")
-        if not self._opt(cfg, "enabled", True):
-            return
-        logo_path, cfg = self._select_logo(cfg, make)
-        if logo_path is None:
-            return
-        try:
-            logo = Image.open(logo_path).convert("RGBA")
-            if self._opt(cfg, "height") is not None:
-                logo_h = self._to_px(self._opt(cfg, "height"), long_side)
-            else:
-                logo_h = int(main_fs * float(self._opt(cfg, "height_font_ratio", constants.LOGO_SIZE_RATIO)))
-            if logo_h <= 0:
-                return
-            logo_w = int(logo.width * (logo_h / logo.height))
-            logo = logo.resize((logo_w, logo_h), Image.Resampling.LANCZOS)
-
-            opacity = float(self._opt(cfg, "opacity", 1.0))
-            if opacity < 1.0:
-                alpha = logo.getchannel("A").point(lambda a: int(a * max(opacity, 0.0)))
-                logo.putalpha(alpha)
-
-            position = self._opt(cfg, "position", "left")
-            off_x = self._to_px(self._opt(cfg, "offset_x", f"{constants.DEFAULT_LOGO_LEFT_OFFSET}px"), long_side)
-            off_y = self._to_px(self._opt(cfg, "offset_y", f"{constants.DEFAULT_LOGO_TOP_OFFSET}px"), long_side)
-            gap = self._to_px(self._opt(cfg, "gap", 0.01), long_side)
-            img_l, _, img_r, _ = img_box
-
-            if position == "right":
-                x = img_r - logo_w - off_x
-            elif position == "center":
-                x = (img_l + img_r - logo_w) // 2 + off_x
-            elif position == "text_left" and text_box:
-                x = text_box[0] - gap - logo_w + off_x
-            elif position == "text_right" and text_box:
-                x = text_box[2] + gap + off_x
-            else:  # left（既定）
-                x = img_l + off_x
-
-            # 文字の隣に置く場合は、既定で文字ブロックの縦中央にそろえる
-            default_v = "text" if position in ("text_left", "text_right") else "bottom"
-            vertical = self._opt(cfg, "vertical", default_v)
-            area_top, area_bottom = area
-            if vertical == "top":
-                y = area_top + off_y
-            elif vertical == "center":
-                y = (area_top + area_bottom - logo_h) // 2 + off_y
-            elif vertical == "text" and text_box:
-                y = (text_box[1] + text_box[3] - logo_h) // 2 + off_y
-            else:  # bottom（既定）: 文字エリアの下端から off_y 上
-                y = area_bottom - logo_h - off_y
-
-            # logo.left / logo.top はキャンバス左上からの座標で、position / vertical より優先する。
-            # 片方だけ書いた場合、もう片方は上で計算した位置を使う
-            if self._opt(cfg, "left") is not None:
-                x = self._to_px(self._opt(cfg, "left"), long_side)
-            if self._opt(cfg, "top") is not None:
-                y = self._to_px(self._opt(cfg, "top"), long_side)
-
-            canvas.paste(logo, (x, y), logo)
-            logger.debug("ロゴ描画完了: x=%d y=%d (position=%s vertical=%s)", x, y, position, vertical)
-        except Exception as e:
-            logger.warning("ロゴ描画失敗: %s", e)
-
-
-    # ------------------------------------------------------------------
-    # 撮影日・地名
-    # ------------------------------------------------------------------
     def _date_text(self, meta: PhotoMetadata) -> str:
-        """{date}: 撮影日。書き方は date.format（既定 "%Y-%m-%d"）。撮影日が無ければ ""。"""
+        """{date}: 撮影日。書き方は date.format。撮影日が無ければ ""。"""
         raw = (meta.date_taken or "").strip()
         if not raw:
             return ""
-        fmt = self._opt(self._section("date"), "format", constants.DATE_DISPLAY_FORMAT)
         try:
             # "2026:12:24 10:15:30"（後ろに .123 や +09:00 が付く場合もある）
             parsed = datetime.strptime(raw[:19], "%Y:%m:%d %H:%M:%S")
@@ -543,31 +229,28 @@ class ImageProcessor:
                 parsed = datetime.strptime(raw[:10], "%Y:%m:%d")
             except ValueError:
                 return raw
-        return parsed.strftime(str(fmt))
+        return parsed.strftime(self.spec.date.format)
 
-    def _uses_location(self) -> bool:
-        """レイアウトの文字に {location} があるか（無ければ地名を調べない）。"""
-        layout = self._section("layout")
-        texts = [str(self._opt(ln, "text", "")) for ln in (self._opt(layout, "lines") or [])]
-        for block in self._opt(layout, "blocks") or []:
-            texts += [str(self._opt(ln, "text", "")) for ln in (self._opt(block, "lines") or [])]
-            texts.append(str(self._opt(self._opt(block, "icon"), "show_if", "")))
-        texts += [str(self._opt(layout, "top", "")), str(self._opt(layout, "bottom", ""))]
-        return any("{location}" in t for t in texts)
+    def template_values(self, meta: PhotoMetadata) -> _SafeDict:
+        """テンプレートの {camera} などに入れる値。"""
+        values = _SafeDict(asdict(meta))
+        values["focal_length_text"] = self._focal_length_text(meta)
+        values["date"] = self._date_text(meta)
+        # focal_length.equivalent_35mm に書いたメーカー（スマホなど）は、{focal_length} を35mm換算にする
+        if meta.focal_length_35mm and self._use_35mm_focal_length(meta.make):
+            values["focal_length"] = meta.focal_length_35mm
+        return values
 
     @property
     def geocoder(self) -> Optional[ReverseGeocoder]:
         """地名を求める逆ジオコーダー。{location} を使わない・location.enabled: false なら None。"""
-        cfg = self._section("location")
-        if not self._opt(cfg, "enabled", True) or not self._uses_location():
+        cfg = self.spec.location
+        if not cfg.enabled or not self.spec.uses("location"):
             return None
         if self._geocoder is None:
-            cache = self._opt(cfg, "cache_file", constants.LOCATION_CACHE_FILE)
             self._geocoder = ReverseGeocoder(
-                cache_file=self._resolve_path(str(cache)) if cache else None,
-                language=self._opt(cfg, "language", constants.LOCATION_LANGUAGE),
-                fmt=self._opt(cfg, "format", constants.LOCATION_FORMAT),
-                zoom=self._opt(cfg, "zoom", constants.LOCATION_ZOOM),
+                cache_file=self._resolve_path(cfg.cache_file) if cfg.cache_file else None,
+                language=cfg.language, fmt=cfg.format, zoom=cfg.zoom,
             )
         return self._geocoder
 
@@ -585,120 +268,30 @@ class ImageProcessor:
         return replace(meta, location=place) if place else meta
 
     # ------------------------------------------------------------------
-    # ブロックのレイアウト（layout.blocks）
-    # ------------------------------------------------------------------
-    def _draw_blocks(self, canvas: Image.Image, draw: ImageDraw.ImageDraw, meta_dict: dict,
-                     long_side: int, img_box: tuple, m: dict) -> None:
-        """layout.blocks の各ブロックを、上下の余白の左・右・中央に描く。
-
-        ブロックの書き方（YAML）:
-            area: top / bottom（既定 bottom）
-            align: left / right / center（既定 left）。写真の左右端（align_to: canvas ならキャンバスの端）が基準
-            padding_x: 基準の端からの距離
-            vertical_align: center（文字エリアの中央、既定）/ padding（top_padding_ratio）
-            y_offset: 上下のずれ（+で下へ）
-            lines: 行の定義（layout.lines と同じ書き方）。行ごとに hide_if_empty: true にすると、
-                   文字が空のとき行を詰める（既定は行の場所を空けたまま）
-            icon: 位置のアイコン（type: location）。show_if の文字が空ならアイコンを出さない
-        行の高さは文字の中身ではなくフォントで決めるため、左右のブロックの行の高さがそろう。
-        """
-        layout = self._section("layout")
-        canvas_w, canvas_h = canvas.size
-        default_spacing = self._line_spacing_px(long_side)
-        areas = {"top": (0, img_box[1]), "bottom": (img_box[3], canvas_h)}
-
-        for block in self._opt(layout, "blocks") or []:
-            area = areas.get(self._opt(block, "area", "bottom"), areas["bottom"])
-            rows = []
-            y_rel = 0
-            for i, ln in enumerate(self._opt(block, "lines") or []):
-                fs = self._calculate_font_size(long_side, self._opt(ln, "size", 0.015))
-                font = self._get_font(self._resolve_font_list(self._opt(ln, "font", "regular")), fs)
-                text = str(self._opt(ln, "text", "")).format_map(meta_dict).strip()
-                if not text and self._opt(ln, "hide_if_empty", False):
-                    continue
-                if rows:
-                    spacing = self._opt(ln, "spacing")
-                    y_rel += self._to_px(spacing, long_side) if spacing is not None else default_spacing
-                color = self._resolve_color(self._opt(ln, "color"), self._opt(self._section("colors"), "sub", "#000"))
-                # 行の上端・下端は "Hg" の大きさで決める（文字の中身で行の位置がずれないように）
-                _, top, _, bottom = draw.textbbox((0, y_rel), "Hg", font=font)
-                rows.append({"font": font, "text": text, "color": color, "y_rel": y_rel, "top": top, "bottom": bottom})
-            if not rows:
-                continue
-
-            block_top = min(r["top"] for r in rows)
-            block_bottom = max(r["bottom"] for r in rows)
-            area_h = area[1] - area[0]
-            y_offset = self._to_px(self._opt(block, "y_offset", 0), long_side)
-            if self._opt(block, "vertical_align", "center") == "center":
-                base_y = area[0] + (area_h - (block_bottom - block_top)) // 2 - block_top + y_offset
-            else:
-                ratio = float(self._opt(block, "top_padding_ratio", constants.DEFAULT_TOP_PADDING_RATIO))
-                base_y = area[0] + int(area_h * ratio) + y_offset
-
-            if self._opt(block, "align_to", self._opt(layout, "align_to", "image")) == "canvas":
-                ref_l, ref_r = 0, canvas_w
-            else:
-                ref_l, ref_r = img_box[0], img_box[2]
-            pad_x = self._to_px(self._opt(block, "padding_x", 0), long_side)
-            align = self._opt(block, "align", "left")
-
-            widths = [draw.textlength(r["text"], font=r["font"]) if r["text"] else 0 for r in rows]
-            block_w = int(max(widths)) if widths else 0
-            for r, tw in zip(rows, widths):
-                if align == "right":
-                    r["x"] = ref_r - pad_x - int(tw)
-                elif align == "center":
-                    r["x"] = ref_l + (ref_r - ref_l - int(tw)) // 2
-                else:
-                    r["x"] = ref_l + pad_x
-                if r["text"]:
-                    draw.text((r["x"], base_y + r["y_rel"]), r["text"], fill=r["color"], font=r["font"])
-
-            icon = self._opt(block, "icon")
-            if icon is not None and str(self._opt(icon, "show_if", "x")).format_map(meta_dict).strip():
-                if align == "right":
-                    text_l, text_r = ref_r - pad_x - block_w, ref_r - pad_x
-                elif align == "center":
-                    text_l = ref_l + (ref_r - ref_l - block_w) // 2
-                    text_r = text_l + block_w
-                else:
-                    text_l, text_r = ref_l + pad_x, ref_l + pad_x + block_w
-                self._draw_icon(canvas, icon, long_side, (text_l, base_y + block_top, text_r, base_y + block_bottom),
-                                align, rows[0]["color"])
-
-    def _draw_icon(self, canvas: Image.Image, cfg, long_side: int, text_box: tuple, align: str,
-                   default_color: str) -> None:
-        """文字ブロックの横（右揃えなら左側、左揃えなら右側）に位置のアイコン（ピン）を描く。
-
-        icon の書き方: type: location / height（比率 or "px"。既定は文字ブロックの高さ × scale）/
-        scale（既定 0.9）/ color / gap（文字との間隔）
-        """
-        kind = self._opt(cfg, "type", "location")
-        if kind != "location":
-            logger.warning("知らないアイコンの種類です: %s", kind)
-            return
-        block_h = text_box[3] - text_box[1]
-        if self._opt(cfg, "height") is not None:
-            icon_h = self._to_px(self._opt(cfg, "height"), long_side)
-        else:
-            icon_h = int(block_h * float(self._opt(cfg, "scale", 0.9)))
-        if icon_h <= 2:
-            return
-        color = self._resolve_color(self._opt(cfg, "color"), default_color)
-        gap = self._to_px(self._opt(cfg, "gap", 0.008), long_side)
-        pin = _location_pin(icon_h, color)
-        if align == "left":
-            x = text_box[2] + gap
-        else:
-            x = text_box[0] - gap - pin.width
-        y = (text_box[1] + text_box[3] - icon_h) // 2
-        canvas.paste(pin, (int(x), int(y)), pin)
-
-    # ------------------------------------------------------------------
     # 描画・保存
     # ------------------------------------------------------------------
+    def layout(self, size: Tuple[int, int], meta: PhotoMetadata) -> FrameLayout:
+        """写真の大きさ size のときの、部品の位置（描かない）。"""
+        return self.layouter.layout(size[0], size[1], self.template_values(meta), meta.make)
+
+    def compose(self, img: Image.Image, meta: PhotoMetadata, name: str = "") -> Image.Image:
+        """RGB の画像 img にフレームと撮影データを付けた画像を返す（保存はしない。プレビューにも使う）。"""
+        result = self.layout(img.size, meta)
+        if result.reference != max(img.size):
+            logger.debug("基準の長さ: %d px（長辺 %d px、%s）", result.reference, max(img.size), name)
+        canvas = Image.new("RGB", result.canvas_size, self.spec.color(self.spec.background))
+        canvas.paste(img, result.image_box[:2])
+        draw = ImageDraw.Draw(canvas)
+        for part in result.parts:
+            if isinstance(part, PlacedLogo):
+                canvas.paste(part.image, (part.x, part.y), part.image)
+            elif isinstance(part, PlacedIcon):
+                pin = _location_pin(part.height, part.color)
+                canvas.paste(pin, (part.x, part.y), pin)
+            elif isinstance(part, PlacedText):
+                draw.text((part.x, part.y), part.text, fill=part.color, font=part.font)
+        return canvas
+
     def render(self, path: Path, meta: PhotoMetadata) -> Path:
         """1枚にフレームを付けて保存し、出力ファイルのパスを返す。失敗したら例外を送出する。"""
         with Image.open(path) as img:
@@ -708,114 +301,13 @@ class ImageProcessor:
             img = ImageOps.exif_transpose(img).convert("RGB")
         canvas = self.compose(img, meta, path.name)
 
-        # ---- 保存 ----
         out_path = self.output_path(path)
         out_path.parent.mkdir(exist_ok=True, parents=True)
-        save_options = {
-            "quality": getattr(self.config.output, "quality", constants.JPEG_QUALITY),
-            "subsampling": getattr(self.config.output, "subsampling", constants.JPEG_SUBSAMPLING),
-        }
+        save_options = {"quality": self.spec.output.quality, "subsampling": self.spec.output.subsampling}
         if icc_profile:
             save_options["icc_profile"] = icc_profile
         canvas.save(out_path, "JPEG", **save_options)
         return out_path
-
-    def compose(self, img: Image.Image, meta: PhotoMetadata, name: str = "") -> Image.Image:
-        """RGB の画像 img にフレームと撮影データを付けた画像を返す（保存はしない。プレビューにも使う）。"""
-
-        meta_dict = _SafeDict(asdict(meta))
-        meta_dict["focal_length_text"] = self._focal_length_text(meta)
-        meta_dict["date"] = self._date_text(meta)
-        # focal_length.equivalent_35mm に書いたメーカー（スマホなど）は、{focal_length} を35mm換算にする
-        if meta.focal_length_35mm and self._use_35mm_focal_length(meta.make):
-            meta_dict["focal_length"] = meta.focal_length_35mm
-        w, h = img.size
-        # 比率で書いた長さの基準。scaling.basis が既定（long_side）なら写真の長辺
-        long_side = self._scale_reference(w, h)
-        if long_side != max(w, h):
-            logger.debug("基準の長さ: %d px（長辺 %d px、%s）", long_side, max(w, h), name)
-
-        # ---- キャンバス（余白） ----
-        m = self._compute_margins(w, h, long_side)
-        canvas_w = w + m["left"] + m["right"]
-        canvas_h = h + m["top"] + m["bottom"]
-        canvas = Image.new("RGB", (canvas_w, canvas_h), self.config.colors.bg)
-        canvas.paste(img, (m["left"], m["top"]))
-        draw = ImageDraw.Draw(canvas)
-        img_box = (m["left"], m["top"], m["left"] + w, m["top"] + h)
-
-        layout = self._section("layout")
-        if self._opt(layout, "blocks"):
-            # 上下の余白の左右に、文字のまとまり（ブロック）を置くレイアウト
-            self._draw_blocks(canvas, draw, meta_dict, long_side, img_box, m)
-            self._draw_logo(canvas, 0, long_side, img_box, (m["top"] + h, canvas_h), None, meta.make)
-            return canvas
-        if self._opt(layout, "text_area", "bottom") == "top":
-            area = (0, m["top"])
-        else:
-            area = (m["top"] + h, canvas_h)
-        area_h = area[1] - area[0]
-
-        # ---- 各行の文字・フォント・1行目からの縦位置 ----
-        specs = self._line_specs()
-        default_spacing = self._line_spacing_px(long_side)
-        rows = []
-        y_rel = 0
-        for i, sp in enumerate(specs):
-            fs = self._calculate_font_size(long_side, sp["size"])
-            font = self._get_font(sp["fonts"], fs)
-            text = str(sp["text"]).format_map(meta_dict)
-            if i > 0:
-                y_rel += (self._to_px(sp["spacing"], long_side)
-                          if sp["spacing"] is not None else default_spacing)
-            rows.append({"font": font, "fs": fs, "text": text, "color": sp["color"],
-                         "align": sp["align"], "y_rel": y_rel})
-
-        # ---- 文字ブロックの縦位置 ----
-        y_offset = int(self._opt(layout, "y_offset_px", 0))
-        if self._opt(layout, "y_offset") is not None:
-            y_offset = self._to_px(self._opt(layout, "y_offset"), long_side)
-        if self._opt(layout, "vertical_align", "padding") == "center":
-            # 実際の文字の上端〜下端を文字エリアの中央に置く（フォントごとの余白の差を吸収するため）
-            tops = [draw.textbbox((0, r["y_rel"]), r["text"], font=r["font"])[1] for r in rows]
-            bottoms = [draw.textbbox((0, r["y_rel"]), r["text"], font=r["font"])[3] for r in rows]
-            block_top, block_bottom = min(tops), max(bottoms)
-            base_y = area[0] + (area_h - (block_bottom - block_top)) // 2 - block_top + y_offset
-        else:
-            top_padding_ratio = float(self._opt(layout, "top_padding_ratio", constants.DEFAULT_TOP_PADDING_RATIO))
-            base_y = area[0] + int(area_h * top_padding_ratio) + y_offset
-
-        # ---- 横位置 ----
-        default_align = self._opt(layout, "align", "center")
-        pad_x = self._to_px(self._opt(layout, "padding_x", 0), long_side)
-        if self._opt(layout, "align_to", "image") == "canvas":
-            ref_l, ref_r = 0, canvas_w
-        else:
-            ref_l, ref_r = img_box[0], img_box[2]
-
-        for r in rows:
-            r["y"] = base_y + r["y_rel"]
-            tw = draw.textbbox((0, 0), r["text"], font=r["font"])[2]
-            align = r["align"] or default_align
-            if align == "left":
-                r["x"] = ref_l + pad_x
-            elif align == "right":
-                r["x"] = ref_r - pad_x - tw
-            else:
-                r["x"] = ref_l + (ref_r - ref_l - tw) // 2
-
-        text_box = None
-        boxes = [draw.textbbox((r["x"], r["y"]), r["text"], font=r["font"]) for r in rows if r["text"]]
-        if boxes:
-            text_box = (min(b[0] for b in boxes), min(b[1] for b in boxes),
-                        max(b[2] for b in boxes), max(b[3] for b in boxes))
-
-        # ロゴを先に描き、文字が前面に来るようにする
-        main_fs = rows[0]["fs"] if rows else 0
-        self._draw_logo(canvas, main_fs, long_side, img_box, area, text_box, meta.make)
-        for r in rows:
-            draw.text((r["x"], r["y"]), r["text"], fill=r["color"], font=r["font"])
-        return canvas
 
     def _process_one(self, path: Path, meta: PhotoMetadata, current: int, total: int, events: "FrameEvents") -> bool:
         """1枚を処理して結果を通知する。失敗しても例外は出さず False を返す（残りの写真を続けるため）。"""
@@ -847,8 +339,8 @@ class ImageProcessor:
         return [f for f in files if f.suffix.lower() in extensions]
 
     def output_path(self, path: Path) -> Path:
-        """写真 path のフレーム付き画像の保存先（元の写真と同じフォルダの output.dir_name の中）。"""
-        return path.parent / self.config.output.dir_name / f"{self.config.output.prefix}{path.stem}.jpg"
+        """写真 path のフレーム付き画像の保存先（元の写真と同じフォルダの output.dir の中）。"""
+        return path.parent / self.spec.output.dir / f"{self.spec.output.prefix}{path.stem}.jpg"
 
     def _overwrite_existing(self) -> bool:
         """作成済みのフレーム付き画像も作り直すか。config.json の frame.overwrite_existing（既定 false）。"""
@@ -1125,6 +617,10 @@ def run_frame_processing(target_dir: Path, yaml_config: str, app_config=None) ->
 
     except FileNotFoundError as e:
         logger.error("ファイル不見エラー: %s", e, extra=ON_SCREEN)
+        console.error(str(e))
+        return False
+    except FrameSpecError as e:
+        logger.error("フレームの設定エラー: %s", e, extra=ON_SCREEN)
         console.error(str(e))
         return False
     except Exception as e:

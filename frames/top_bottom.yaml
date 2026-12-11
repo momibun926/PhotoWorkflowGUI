@@ -1,5 +1,5 @@
-# フレーム付与（photoworkflow_gui/core/frame_processor.py）のレイアウト設定。
-# 「Top Bottom」: フレームの上と下に撮影データを載せる。フレームと文字の色は下の colors で変えられる。
+# フレーム「Top Bottom」: フレームの上と下に撮影データを載せる。
+# 書き方は photoworkflow_gui/core/frame_spec.py の説明を参照。
 #
 #   ┌──────────────────────────────────────────┐
 #   │ カメラ名                          レンズ名 │ ← 上の余白
@@ -12,118 +12,72 @@
 #
 # 地名は写真の位置情報（GPS）から OpenStreetMap で調べたおおよその場所（例: "Chiba, Choshi"）。
 # 位置情報が無い写真・ネットワークにつながらないときは、地名とアイコンを出さない（撮影日はそのまま）。
-#
-# 長さの指定ルール: 数値（例: 0.02）は写真の長辺に対する比率、"80px" のような文字列はピクセル数。
+version: 2
+name: Top Bottom
+
+scale: {basis: display, display_box: "18:28"}
+
+background: "#FFFFFF"   # フレームの色
 
 fonts:
-  size_type: "ratio"
-  bold:
-    - "fonts/SofiaSans-Regular.ttf"
-    - "arialbd.ttf"
-  regular:
-    - "fonts/SofiaSans-Light.ttf"
-    - "arial.ttf"
+  regular: {family: Sofia Sans, weight: 300}
 
 colors:
-  bg: "#FFFFFF"     # フレームの色
   main: "#242203"   # カメラ名・レンズ名
   sub: "#242203"    # 撮影データ・地名・撮影日
 
 focal_length:
-  # 35mmより小さいセンサー（Nikon DX など）のときだけ換算値を付ける（例: "35mm (52.5mm)"）
-  show_equivalent: "crop"
+  show_equivalent: crop
   equivalent_format: "{focal_length}mm ({focal_length_35mm}mm)"
   equivalent_35mm: []
 
-scaling:
-  # 縦写真も note で横写真と同じ文字の大きさに見えるようにする
-  basis: "display"
-  display_box: "18:28"
-
-canvas:
-  margins:
-    top: 0.065      # 上の余白（カメラ名・レンズ名の行）
-    bottom: 0.13    # 下の余白（撮影データの2行）
-    left: 0.04
-    right: 0.04
-
-# 撮影日 {date} の書き方（strftime の書式。例: "%Y.%m.%d" → 2026.12.24、"%Y-%m-%d" → 2026-12-24）
-date:
-  format: "%Y.%m.%d"
+# 撮影日 {date} の書き方（strftime の書式。例: "%Y.%m.%d" → 2026.12.24）
+date: {format: "%Y.%m.%d"}
 
 # 撮影地 {location}（GPS の緯度経度から調べる）
 location:
   enabled: true
-  # 書き方: {prefecture}（都道府県）{city}（市区町村）{country}（国）
-  format: "{prefecture}, {city}"
-  # 地名の言語: en → "Chiba, Choshi" / ja → "千葉県, 銚子市"
-  language: "en"
-  # 調べた地名を覚えておくファイル（同じ場所は2回目からネットワークに問い合わせない）
-  cache_file: "location_cache.json"
+  format: "{prefecture}, {city}"   # {prefecture}（都道府県）{city}（市区町村）{country}（国）
+  language: en                     # en → "Chiba, Choshi" / ja → "千葉県, 銚子市"
+  cache_file: location_cache.json  # 調べた地名を覚えておくファイル
 
-layout:
-  line_spacing: 0.034   # 行の上端から次の行の上端までの距離
+margins: {top: 0.065, bottom: 0.13, left: 0.04, right: 0.04}
 
-  # 文字のまとまり（ブロック）を、上下の余白の左右に置く
-  blocks:
-    # 左上: カメラ名
-    - area: "top"
-      align: "left"
-      padding_x: 0.006
-      lines:
-        - text: "{camera}"
-          font: "regular"
-          size: 0.024
-          color: "main"
+# fit: line（既定）は行の高さをフォントで決めるので、左右のブロックの行がそろう
+blocks:
+  # 左上: カメラ名
+  - area: top
+    anchor: start
+    inset: 0.006
+    items:
+      - {text: "{camera}", font: regular, size: 0.024, color: main}
 
-    # 右上: レンズ名
-    - area: "top"
-      align: "right"
-      padding_x: 0.006
-      lines:
-        - text: "{lens}"
-          font: "regular"
-          size: 0.024
-          color: "main"
+  # 右上: レンズ名
+  - area: top
+    anchor: end
+    inset: 0.006
+    items:
+      - {text: "{lens}", font: regular, size: 0.024, color: main}
 
-    # 左下: 撮影データ2行
-    - area: "bottom"
-      align: "left"
-      padding_x: 0.006
-      lines:
-        - text: "{focal_length_text}   f{f_number}   {shutter}   ISO {iso}   {exposure_bias}EV"
-          font: "regular"
-          size: 0.02
-          color: "sub"
-        - text: "MODE: {exposure_mode}   WB: {white_balance} {color_temperature}   Style: {style}"
-          font: "regular"
-          size: 0.02
-          color: "sub"
+  # 左下: 撮影データ2行
+  - area: bottom
+    anchor: start
+    inset: 0.006
+    spacing: 0.034
+    items:
+      - {text: "{focal_length_text}   f{f_number}   {shutter}   ISO {iso}   {exposure_bias}EV", font: regular,
+         size: 0.02, color: sub}
+      - {text: "MODE: {exposure_mode}   WB: {white_balance} {color_temperature}   Style: {style}", font: regular,
+         size: 0.02, color: sub}
 
-    # 右下: 位置のアイコン + 地名（上）と撮影日（下）を右揃え
-    - area: "bottom"
-      align: "right"
-      padding_x: 0.006
-      icon:
-        type: "location"
-        show_if: "{location}"   # 地名が無い写真ではアイコンを出さない
-        scale: 0.95             # 2行分の高さに対する大きさ
-        gap: 0.012              # 文字との間隔
-        color: "sub"
-      lines:
-        - text: "{location}"
-          font: "regular"
-          size: 0.02
-          color: "sub"
-        - text: "{date}"
-          font: "regular"
-          size: 0.02
-          color: "sub"
+  # 右下: 地名（上）と撮影日（下）。地名があれば、左に位置のアイコンを置く
+  - area: bottom
+    anchor: end
+    inset: 0.006
+    spacing: 0.034
+    beside: {icon: location, when: "{location}", scale: 0.95, gap: 0.012, color: sub}
+    items:
+      - {text: "{location}", font: regular, size: 0.02, color: sub}
+      - {text: "{date}", font: regular, size: 0.02, color: sub}
 
-logo:
-  enabled: false
-
-output:
-  prefix: "Frame_"
-  dir_name: "processed_photos_top_bottom"
-  quality: 100
+output: {dir: processed_photos_top_bottom, prefix: Frame_, quality: 100}

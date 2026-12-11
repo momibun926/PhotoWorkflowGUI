@@ -9,6 +9,7 @@ from PIL import Image, ImageCms, ImageColor, ImageDraw
 from conftest import FIXTURES, FRAMES, ROOT, requires_exiftool, write_jpeg
 from photoworkflow_gui.core.exiftool_client import path_key
 from photoworkflow_gui.core.frame_processor import ImageProcessor
+from photoworkflow_gui.core.frame_spec import parse_aspect
 
 # 描画のテストは利用者が好みで変える frames/ ではなく、tests/fixtures/ の固定したコピーを使う
 STANDARD = FIXTURES / "standard.yaml"
@@ -25,74 +26,63 @@ def _with_metadata(processor, files, meta):
     return mock.patch.object(type(processor), "exif_reader", mock.PropertyMock(return_value=fake))
 
 
-@pytest.mark.parametrize("value, expected", [
-    (None, 0), (0.02, 20), ("0.02", 20), ("120px", 120), (" 80PX ", 80), (0, 0),
-])
-def test_to_px(value, expected):
-    assert ImageProcessor._to_px(value, 1000) == expected
-
-
-@pytest.mark.parametrize("value, expected", [
-    ("4:5", 0.8), ("1:1", 1.0), (1.5, 1.5), ("1.25", 1.25), (None, None), ("none", None), ("", None),
-])
-def test_parse_aspect(value, expected):
-    assert ImageProcessor._parse_aspect(value) == expected
-
-
-def _yaml_processor(tmp_path, canvas):
+def _edited(tmp_path, base, edit, name="t.yaml"):
+    """base の YAML を edit(data) で書き換えた ImageProcessor。"""
     import yaml
 
-    data = yaml.safe_load(STANDARD.read_text(encoding="utf-8"))
-    data["canvas"] = canvas
-    path = tmp_path / "t.yaml"
+    data = yaml.safe_load(base.read_text(encoding="utf-8"))
+    edit(data)
+    path = tmp_path / name
     path.write_text(yaml.safe_dump(data, allow_unicode=True), encoding="utf-8")
     return ImageProcessor(path)
 
 
+def _margins_processor(tmp_path, margins):
+    return _edited(tmp_path, STANDARD, lambda d: d.update(margins=margins))
+
+
 def test_compute_margins_explicit(tmp_path):
-    p = _yaml_processor(tmp_path, {"margins": {"top": "10px", "bottom": 0.1, "left": 0, "right": "5px"}})
-    assert p._compute_margins(1000, 500, 1000) == {"top": 10, "bottom": 100, "left": 0, "right": 5}
+    p = _margins_processor(tmp_path, {"top": "10px", "bottom": 0.1, "left": 0, "right": "5px"})
+    assert p.layouter.margins(1000, 500, 1000) == {"top": 10, "bottom": 100, "left": 0, "right": 5}
 
 
 @pytest.mark.parametrize("fill, expected_top, expected_bottom", [
     ("center", 250, 250), ("bottom", 0, 500), ("top", 500, 0),
 ])
 def test_compute_margins_aspect_adds_height(tmp_path, fill, expected_top, expected_bottom):
-    """横長 1000x500 を 1:1 にするには高さが 500 足りない。aspect_fill に従って上下に配る。"""
-    p = _yaml_processor(tmp_path, {"margins": {"top": 0, "bottom": 0, "left": 0, "right": 0},
-                                   "aspect_ratio": "1:1", "aspect_fill": fill})
-    m = p._compute_margins(1000, 500, 1000)
+    p = _margins_processor(tmp_path, {"aspect": {"ratio": "1:1", "fill": fill}})
+    m = p.layouter.margins(1000, 500, 1000)
     assert (m["top"], m["bottom"], m["left"], m["right"]) == (expected_top, expected_bottom, 0, 0)
 
 
 def test_compute_margins_portrait_ratio(tmp_path):
-    """縦長の写真には aspect_ratio_portrait を使い、横幅が足りなければ左右に足す。"""
-    p = _yaml_processor(tmp_path, {"margins": {"top": 0, "bottom": 0, "left": 0, "right": 0},
-                                   "aspect_ratio": "1:1", "aspect_ratio_portrait": "4:5"})
-    m = p._compute_margins(600, 1000, 1000)
-    assert m["left"] + m["right"] == 200 and m["top"] == m["bottom"] == 0
+    """縦写真だけ別の比率（portrait）にできる。横幅が足りなければ左右に足す。"""
+    p = _margins_processor(tmp_path, {"aspect": {"ratio": "1:1", "portrait": "4:5"}})
+    m = p.layouter.margins(600, 1000, 1000)
+    assert (m["left"], m["right"], m["top"], m["bottom"]) == (100, 100, 0, 0)
 
 
 def test_fonts_and_logo_resolved_from_other_folder(tmp_path, monkeypatch, processor):
     """起動したフォルダに関係なく、同梱のフォントとロゴを使う。"""
     monkeypatch.chdir(tmp_path)
-    fonts = processor._resolve_font_list("bold")
-    assert fonts[0] == str(ROOT / "fonts" / "Rubik-Regular.ttf")
-    assert fonts[1] == "arialbd.ttf"  # 見つからないものは OS のフォント名としてそのまま渡す
-    assert processor._resolve_path("nikon_logo.png") == FIXTURES / "nikon_logo.png"
+    assert processor.fonts.find("Rubik", 400).path == ROOT / "fonts" / "Rubik-Regular.ttf"
+    assert processor.fonts.find("rubik", 300).path == ROOT / "fonts" / "Rubik-Light.ttf"  # 大文字小文字は区別しない
+    assert processor._resolve_path("logos") == FIXTURES / "logos"
 
 
-def test_font_fallback_warns_once(processor, caplog):
-    fonts = ["no-such-font.ttf", str(ROOT / "fonts" / "Rubik-Regular.ttf")]
+def test_missing_font_family_uses_default_and_warns_once(tmp_path, caplog):
+    p = _edited(tmp_path, STANDARD, lambda d: d["fonts"].update(bold={"family": "No Such Font", "weight": 700}))
     for _ in range(3):
-        processor._get_font(fonts, 20)
-    warnings = [r for r in caplog.records if "no-such-font.ttf" in r.getMessage()]
+        font = p._font("bold", 20)
+    assert font is not None
+    warnings = [r for r in caplog.records if "No Such Font" in r.getMessage()]
     assert len(warnings) == 1
 
 
-def test_font_not_found(processor):
-    with pytest.raises(FileNotFoundError):
-        processor._get_font(["no-such-font-1.ttf", "no-such-font-2.ttf"], 20)
+def test_nearest_weight_is_used(tmp_path):
+    p = _edited(tmp_path, STANDARD, lambda d: d["fonts"].update(bold={"family": "Rubik", "weight": 700}))
+    assert p.fonts.find("Rubik", 700).path.name == "Rubik-Regular.ttf"
+    assert p._font("bold", 20).getname() == ("Rubik", "Regular")
 
 
 @pytest.mark.parametrize("yaml_name", ["standard.yaml", "black.yaml", "top_bottom.yaml", "custom_example.yaml"])
@@ -100,8 +90,8 @@ def test_render_each_bundled_layout(tmp_path, sample_meta, yaml_name):
     p = ImageProcessor(FRAMES / yaml_name)
     src = write_jpeg(tmp_path / "p.jpg", size=(1500, 1000))
     out = p.render(src, sample_meta)
-    assert out.parent == tmp_path / p.config.output.dir_name
-    assert out.name == f"{p.config.output.prefix}p.jpg"
+    assert out.parent == tmp_path / p.spec.output.dir
+    assert out.name == f"{p.spec.output.prefix}p.jpg"
     w, h = Image.open(out).size
     assert w >= 1500 and h > 1000
 
@@ -119,13 +109,8 @@ def test_render_grayscale_has_no_profile(tmp_path, processor, sample_meta):
 
 
 def test_unknown_template_key_becomes_empty(tmp_path, sample_meta):
-    import yaml
-
-    data = yaml.safe_load(STANDARD.read_text(encoding="utf-8"))
-    data["layout"]["lines"] = [{"text": "{camera} {no_such_key}"}]
-    path = tmp_path / "t.yaml"
-    path.write_text(yaml.safe_dump(data, allow_unicode=True), encoding="utf-8")
-    assert ImageProcessor(path).render(write_jpeg(tmp_path / "p.jpg"), sample_meta).exists()
+    p = _edited(tmp_path, STANDARD, lambda d: d["blocks"][1]["items"][0].update(text="{camera} {no_such_key}"))
+    assert p.render(write_jpeg(tmp_path / "p.jpg"), sample_meta).exists()
 
 
 def test_run_skips_raw_and_counts(tmp_path, processor, sample_meta):
@@ -136,8 +121,8 @@ def test_run_skips_raw_and_counts(tmp_path, processor, sample_meta):
     (tmp_path / "d.txt").write_text("x")
     with _with_metadata(processor, [jpg, png], sample_meta):
         assert processor.run(tmp_path, workers=1) == 2
-    outputs = sorted(f.name for f in (tmp_path / processor.config.output.dir_name).iterdir())
-    assert outputs == sorted([f"{processor.config.output.prefix}a.jpg", f"{processor.config.output.prefix}b.jpg"])
+    outputs = sorted(f.name for f in (tmp_path / processor.spec.output.dir).iterdir())
+    assert outputs == sorted([f"{processor.spec.output.prefix}a.jpg", f"{processor.spec.output.prefix}b.jpg"])
 
 
 def test_run_parallel_matches_sequential(tmp_path, sample_meta):
@@ -149,7 +134,7 @@ def test_run_parallel_matches_sequential(tmp_path, sample_meta):
         p = ImageProcessor(STANDARD)
         with _with_metadata(p, files, sample_meta):
             assert p.run(folder, workers=workers) == 4
-        out = folder / p.config.output.dir_name
+        out = folder / p.spec.output.dir
         folders[workers] = {f.name: Image.open(f).tobytes() for f in out.iterdir()}
     assert folders[1] == folders[3]
 
@@ -175,7 +160,7 @@ def test_run_frame_processing_end_to_end(tmp_path, make_config):
     note.mkdir()
     write_jpeg(note / "DSC_0001.jpg", size=(1200, 800), Model="NIKON Z 6_3", FNumber=4, ExposureTime=0.004, ISO=200)
     assert run_frame_processing(note, str(STANDARD), app_config=config)
-    assert any((note / ImageProcessor(STANDARD).config.output.dir_name).iterdir())
+    assert any((note / ImageProcessor(STANDARD).spec.output.dir).iterdir())
 
 
 def test_run_notifies_events_without_printing(tmp_path, processor, sample_meta, capsys):
@@ -272,47 +257,44 @@ def test_step_succeeds_when_everything_is_already_framed(tmp_path, sample_meta, 
 # ----------------------------------------------------------------------
 # scaling.basis: display（note などで縦・横の文字の見た目をそろえる）
 # ----------------------------------------------------------------------
-def _scaling_processor(tmp_path, scaling, canvas=None):
-    import yaml
+def _scaling_processor(tmp_path, scale, margins=None):
+    def edit(data):
+        data["margins"] = margins or {"top": 0.01, "bottom": 0.14, "left": 0.01, "right": 0.01}
+        data["scale"] = scale
 
-    data = yaml.safe_load(STANDARD.read_text(encoding="utf-8"))
-    data["canvas"] = canvas or {"margins": {"top": 0.01, "bottom": 0.14, "left": 0.01, "right": 0.01}}
-    data["scaling"] = scaling
-    path = tmp_path / "s.yaml"
-    path.write_text(yaml.safe_dump(data, allow_unicode=True), encoding="utf-8")
-    return ImageProcessor(path)
+    return _edited(tmp_path, STANDARD, edit, "s.yaml")
 
 
 def _shown_scale(p, w, h, box=0.8):
     """note の表示: キャンバスを幅 1 に縮小し、縦長は 幅:高さ = box の枠に収める。そのときの倍率。"""
-    ref = p._scale_reference(w, h)
-    m = p._compute_margins(w, h, ref)
+    ref = p.layouter.reference(w, h)
+    m = p.layouter.margins(w, h, ref)
     cw, ch = w + m["left"] + m["right"], h + m["top"] + m["bottom"]
     return ref, min(1 / cw, 1 / (box * ch)) if box else 1 / cw
 
 
 def test_scale_reference_default_is_long_side():
-    """scaling を書いていない YAML（black.yaml）は従来どおり長辺が基準。"""
+    """scale を書いていない YAML（black.yaml）は長辺が基準。"""
     p = ImageProcessor(FIXTURES / "black.yaml")
-    assert p._scale_reference(4000, 6000) == 6000
-    assert p._scale_reference(6000, 4000) == 6000
+    assert p.layouter.reference(4000, 6000) == 6000
+    assert p.layouter.reference(6000, 4000) == 6000
 
 
 def test_scale_reference_display_keeps_landscape(tmp_path):
     p = _scaling_processor(tmp_path, {"basis": "display"})
-    assert p._scale_reference(6000, 4000) == 6000
+    assert p.layouter.reference(6000, 4000) == 6000
 
 
-@pytest.mark.parametrize("box, canvas", [
+@pytest.mark.parametrize("box, margins", [
     ("4:5", None),
     (None, None),
-    ("4:5", {"margins": {"top": 0.01, "bottom": 0.14, "left": 0.01, "right": 0.01}, "aspect_ratio_portrait": "4:5"}),
+    ("4:5", {"top": 0.01, "bottom": 0.14, "left": 0.01, "right": 0.01, "aspect": {"ratio": "3:2", "portrait": "4:5"}}),
 ])
-def test_scale_reference_display_matches_landscape_on_screen(tmp_path, box, canvas):
+def test_scale_reference_display_matches_landscape_on_screen(tmp_path, box, margins):
     """表示したときの文字の大きさ（基準 × 表示倍率）が、縦写真でも横写真と同じになる。"""
-    p = _scaling_processor(tmp_path, {"basis": "display", "display_box": box}, canvas)
-    ref_l, s_l = _shown_scale(p, 6000, 4000, p._parse_aspect(box))
-    ref_p, s_p = _shown_scale(p, 4000, 6000, p._parse_aspect(box))
+    p = _scaling_processor(tmp_path, {"basis": "display", "display_box": box}, margins)
+    ref_l, s_l = _shown_scale(p, 6000, 4000, parse_aspect(box or "4:5"))
+    ref_p, s_p = _shown_scale(p, 4000, 6000, parse_aspect(box or "4:5"))
     assert ref_p < 6000
     assert ref_p * s_p == pytest.approx(ref_l * s_l, rel=0.01)
 
@@ -332,30 +314,25 @@ def test_render_display_portrait_text_smaller(tmp_path):
     assert heights["display"] < heights["long_side"]
 
 
-@pytest.mark.parametrize("scaling, message", [
-    ({"basis": "width"}, "scaling.basis"),
-    ({"basis": "display", "display_box": "abc"}, "scaling.display_box"),
-])
-def test_scaling_validation(tmp_path, scaling, message):
-    with pytest.raises(ValueError, match=message):
-        _scaling_processor(tmp_path, scaling)
+def test_scale_validation(tmp_path):
+    with pytest.raises(ValueError, match="scale.basis"):
+        _scaling_processor(tmp_path, {"basis": "width"})
 
 
 # ----------------------------------------------------------------------
 # メーカーごとのロゴの切り替え（logo.dir / logo.makers / logo.fallback）
 # ----------------------------------------------------------------------
 def _logo_processor(tmp_path, logo_cfg, files=("nikon.png", "google.png")):
-    import yaml
-
     logos = tmp_path / "logos"
     logos.mkdir(exist_ok=True)
     for f in files:
         Image.new("RGBA", (100, 50), "red").save(logos / f)
-    data = yaml.safe_load(STANDARD.read_text(encoding="utf-8"))
-    data["logo"] = {"enabled": True, **logo_cfg}
-    path = tmp_path / "logo.yaml"
-    path.write_text(yaml.safe_dump(data, allow_unicode=True), encoding="utf-8")
-    return ImageProcessor(path)
+    return _edited(tmp_path, STANDARD, lambda d: d["blocks"][0]["items"][0].update(
+        logo={"height": 0.05, **logo_cfg}), "logo.yaml")
+
+
+def _logo_item(p):
+    return p.spec.blocks[0].items[0]
 
 
 @pytest.mark.parametrize("make, slug", [
@@ -368,40 +345,22 @@ def test_maker_slug(make, slug):
 
 def test_select_logo_by_makers(tmp_path):
     p = _logo_processor(tmp_path, {"dir": "logos", "makers": {"nikon": "nikon.png", "google": "google.png"}})
-    cfg = p._section("logo")
-    assert p._select_logo(cfg, "NIKON CORPORATION")[0].name == "nikon.png"
-    assert p._select_logo(cfg, "Google")[0].name == "google.png"
+    assert p.select_logo(_logo_item(p), "NIKON CORPORATION").name == "nikon.png"
+    assert p.select_logo(_logo_item(p), "Google").name == "google.png"
 
 
 def test_select_logo_auto_filename(tmp_path):
     """makers に無いメーカーは「メーカー名.png」を自動で探す。"""
     p = _logo_processor(tmp_path, {"dir": "logos"}, files=("fujifilm.png",))
-    assert p._select_logo(p._section("logo"), "FUJIFILM")[0].name == "fujifilm.png"
+    assert p.select_logo(_logo_item(p), "FUJIFILM").name == "fujifilm.png"
 
 
 def test_select_logo_missing_and_fallback(tmp_path):
     p = _logo_processor(tmp_path, {"dir": "logos"})
-    assert p._select_logo(p._section("logo"), "Canon")[0] is None
-    assert p._select_logo(p._section("logo"), "")[0] is None
+    assert p.select_logo(_logo_item(p), "Canon") is None
+    assert p.select_logo(_logo_item(p), "") is None
     p = _logo_processor(tmp_path, {"dir": "logos", "fallback": "nikon.png"})
-    assert p._select_logo(p._section("logo"), "Canon")[0].name == "nikon.png"
-
-
-def test_select_logo_per_maker_override(tmp_path):
-    p = _logo_processor(tmp_path, {
-        "dir": "logos", "height_font_ratio": 2.3,
-        "makers": {"google": {"file": "google.png", "height_font_ratio": 1.5}},
-    })
-    path, cfg = p._select_logo(p._section("logo"), "Google")
-    assert path.name == "google.png" and cfg.height_font_ratio == 1.5
-    _, cfg = p._select_logo(p._section("logo"), "NIKON CORPORATION")
-    assert cfg.height_font_ratio == 2.3
-
-
-def test_select_logo_legacy_path(tmp_path):
-    """dir が無ければ、従来どおり path の1枚をメーカーに関係なく使う。"""
-    p = _logo_processor(tmp_path, {"path": "logos/nikon.png"})
-    assert p._select_logo(p._section("logo"), "Google")[0].name == "nikon.png"
+    assert p.select_logo(_logo_item(p), "Canon").name == "nikon.png"
 
 
 def test_render_switches_logo_by_make(tmp_path):
@@ -425,10 +384,10 @@ def test_render_switches_logo_by_make(tmp_path):
 
 @pytest.mark.parametrize("logo_cfg, message", [
     ({"dir": "logos", "makers": ["nikon"]}, "logo.makers"),
-    ({"dir": "logos", "makers": {"nikon": {"file": "n.png", "size": 3}}}, "logo.makers.nikon"),
-    ({"makers": {"nikon": "nikon.png"}}, "logo.dir"),
+    ({"dir": "logos", "makers": {"nikon": {"file": "n.png"}}}, "logo.makers.nikon"),
+    ({"dir": "logos", "size": 3}, "知らないキー"),
 ])
-def test_logo_makers_validation(tmp_path, logo_cfg, message):
+def test_logo_validation(tmp_path, logo_cfg, message):
     with pytest.raises(ValueError, match=message):
         _logo_processor(tmp_path, logo_cfg)
 
@@ -581,9 +540,9 @@ def test_top_bottom_layout_draws_top_and_bottom_text():
     p = ImageProcessor(TOP_BOTTOM)
     img = p.compose(Image.new("RGB", (1500, 1000), (128, 128, 128)), _tb_meta(location="Chiba, Choshi"))
     w, h = img.size
-    m = p._compute_margins(1500, 1000, p._scale_reference(1500, 1000))
-    bg = ImageColor.getrgb(p.config.colors.bg)
-    assert img.getpixel((2, 2)) == bg  # フレームの色（YAML の colors.bg）
+    m = p.layout((1500, 1000), _tb_meta()).margins
+    bg = ImageColor.getrgb(p.spec.background)
+    assert img.getpixel((2, 2)) == bg  # フレームの色（YAML の background）
     # 上の余白の左右（カメラ名・レンズ名）
     assert _ink_pixels(img, (0, 0, w // 3, m["top"]), bg) > 0
     assert _ink_pixels(img, (w * 2 // 3, 0, w, m["top"]), bg) > 0
@@ -599,7 +558,7 @@ def test_top_bottom_layout_without_gps_hides_location_and_icon():
     without = p.compose(src, _tb_meta())
     w, h = without.size
     bottom = (w * 2 // 3, h - 150, w, h)
-    bg = ImageColor.getrgb(p.config.colors.bg)
+    bg = ImageColor.getrgb(p.spec.background)
     # 地名とアイコンが無い分だけ文字の点が減り、撮影日は残る
     assert 0 < _ink_pixels(without, bottom, bg) < _ink_pixels(with_gps, bottom, bg)
 
@@ -610,21 +569,17 @@ def test_top_bottom_layout_without_gps_hides_location_and_icon():
     ("", None, ""),
 ])
 def test_date_text(tmp_path, raw, fmt, expected):
-    import yaml
+    def edit(data):
+        # fmt が None なら date を書かない（既定の書き方 "%Y-%m-%d" になる）
+        data.pop("date", None)
+        if fmt:
+            data["date"] = {"format": fmt}
 
-    data = yaml.safe_load(TOP_BOTTOM.read_text(encoding="utf-8"))
-    # fmt が None なら date を書かない（既定の書き方 "%Y-%m-%d" になる）
-    data.pop("date", None)
-    if fmt:
-        data["date"] = {"format": fmt}
-    path = tmp_path / "t.yaml"
-    path.write_text(yaml.safe_dump(data, allow_unicode=True), encoding="utf-8")
-    assert ImageProcessor(path)._date_text(_tb_meta(date_taken=raw)) == expected
+    assert _edited(tmp_path, TOP_BOTTOM, edit)._date_text(_tb_meta(date_taken=raw)) == expected
 
 
 def test_with_location_only_for_layouts_using_it(tmp_path):
-    p = ImageProcessor(TOP_BOTTOM)
-    p.config.location.cache_file = str(tmp_path / "cache.json")
+    p = _edited(tmp_path, TOP_BOTTOM, lambda d: d["location"].update(cache_file=str(tmp_path / "cache.json")))
     with mock.patch("photoworkflow_gui.core.reverse_geocoder.ReverseGeocoder.lookup", return_value="Chiba, Choshi"):
         assert p.with_location(_tb_meta(gps_latitude=35.73, gps_longitude=140.83)).location == "Chiba, Choshi"
         assert p.with_location(_tb_meta()).location == ""                      # 位置情報なし
@@ -634,8 +589,7 @@ def test_with_location_only_for_layouts_using_it(tmp_path):
 
 
 def test_run_fills_location_before_rendering(tmp_path):
-    p = ImageProcessor(TOP_BOTTOM)
-    p.config.location.cache_file = str(tmp_path / "cache.json")
+    p = _edited(tmp_path, TOP_BOTTOM, lambda d: d["location"].update(cache_file=str(tmp_path / "cache.json")))
     src = write_jpeg(tmp_path / "a.jpg")
     meta = _tb_meta(gps_latitude=35.73, gps_longitude=140.83)
     rendered = []
@@ -647,11 +601,14 @@ def test_run_fills_location_before_rendering(tmp_path):
 
 
 def test_blocks_validation(tmp_path):
-    import yaml
-
-    data = yaml.safe_load(TOP_BOTTOM.read_text(encoding="utf-8"))
-    data["layout"]["blocks"][0]["area"] = "middle"
-    path = tmp_path / "t.yaml"
-    path.write_text(yaml.safe_dump(data, allow_unicode=True), encoding="utf-8")
     with pytest.raises(ValueError, match="area"):
-        ImageProcessor(path)
+        _edited(tmp_path, TOP_BOTTOM, lambda d: d["blocks"][0].update(area="middle"))
+
+
+def test_step_reports_legacy_frame_clearly(tmp_path, capsys):
+    from photoworkflow_gui.core.frame_processor import run_frame_processing
+
+    legacy = tmp_path / "old.yaml"
+    legacy.write_text("fonts: {}\nlayout: {top: x, bottom: y}\noutput: {dir_name: x}\n", encoding="utf-8")
+    assert run_frame_processing(tmp_path, str(legacy)) is False
+    assert "古い書き方" in capsys.readouterr().out
