@@ -134,8 +134,7 @@ class CardsMixin:
 
     def _exif_result(self) -> Optional[ExifExportResult]:
         """最後に実行した 5 EXIF抽出・書き出しの結果。まだ実行していなければ None。"""
-        last = self.results.get("exif_export")
-        return last if isinstance(last, ExifExportResult) else None
+        return self.session.last_result("exif_export", ExifExportResult)
 
     @Slot()
     def _open_tsv(self) -> None:

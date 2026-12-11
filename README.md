@@ -124,6 +124,7 @@ PhotoWorkflowGUI/
 │  ├─ __init__.py           バージョン
 │  ├─ __main__.py           python -m photoworkflow_gui 用
 │  ├─ app.py                QApplication を作ってウィンドウを出す
+│  ├─ application/          アプリの状態と判断（AppSession: 設定・保存した設定・実行できるか・結果）。Qt を使わない
 │  ├─ core/                 処理本体（画面に依存しない部分。CUI 版の modules/ を移したもの）
 │  │  ├─ steps.py           6ステップの一覧（画面に出す説明も）
 │  │  ├─ workflow.py        設定の読み込み・ステップの実行（画面からはここを呼ぶ）
@@ -163,7 +164,7 @@ PhotoWorkflowGUI/
 ```
 
 - `core/` には CUI 版の `modules/` の処理を移してあります。CUI 版から変えたのは、表示の出力先を切り替えられるようにした `console.py`、画面のログ欄へも流せるようにした `logging_config.py`、アプリのフォルダの場所だけです。
-- `ui/` には画面だけを置き、処理は `core/` の関数を通して呼び出します。`core/` は PySide6 を使いません（`tests/test_core_without_qt.py` で確かめています）。
+- `ui/` には画面だけを置き、処理は `core/` の関数を通して呼び出します。アプリとしての状態と判断は `application/session.py` の `AppSession` が持ち、画面はそれを描くだけにしています。依存は `ui → application → core` の一方向で、`application/` と `core/` は PySide6 を使いません（`tests/test_core_without_qt.py` で確かめています）。
 
 ## CUI 版からの主な違い
 

@@ -125,9 +125,12 @@ def with_overrides(config: ConfigManager, overrides: Mapping[str, Any]) -> Confi
     return new
 
 
-def context_from_config(config: ConfigManager) -> WorkflowContext:
+def context_from_config(config: ConfigManager, scan_files: bool = True) -> WorkflowContext:
     """設定から実行の状態を作る。
 
+    Args:
+        scan_files: True なら取り込み元フォルダのファイルを分類する。実行できるかを調べるだけなら
+            False にする（フォルダに数千枚あると時間がかかるため。run_step は実行の直前に分類し直す）
     Raises:
         ConfigError: 必要なキーがない
     """
@@ -152,7 +155,8 @@ def context_from_config(config: ConfigManager) -> WorkflowContext:
         base_dir=base_dir,
         flame_yaml=str(flame_yaml),
     )
-    refresh_files(ctx)
+    if scan_files:
+        refresh_files(ctx)
     return ctx
 
 
