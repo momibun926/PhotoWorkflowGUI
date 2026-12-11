@@ -643,3 +643,44 @@ def test_rotated_block_is_drawn_without_covering_the_photo():
         assert region.getextrema()[0] < 128                  # 文字（濃い色）が描かれている
         # 縦長の範囲に描かれている（回してある）
         assert h > w
+
+
+# ---- 画面で選ぶフォント（J6） ----
+def _families(processor):
+    layout = processor.layout((1500, 1000), _tb_meta(location="Chiba, Choshi"))
+    return {t.font.getname()[0] for t in layout.texts()}
+
+
+def test_font_family_replaces_every_font():
+    assert _families(ImageProcessor(TOP_BOTTOM)) == {"Sofia Sans"}
+    p = ImageProcessor(TOP_BOTTOM, font_family="Rubik")
+    assert p.font_family == "Rubik"
+    assert _families(p) == {"Rubik"}
+    assert {r.weight for r in p.spec.fonts.values()} == {300}   # 太さはフレームのまま（近い太さを使う）
+
+
+def test_font_family_from_app_config():
+    config = mock.Mock()
+    config.get = lambda key, default=None: {"frame.font": "Rubik"}.get(key, default)
+    assert _families(ImageProcessor(TOP_BOTTOM, app_config=config)) == {"Rubik"}
+    config.get = lambda key, default=None: {"frame.font": ""}.get(key, default)
+    assert _families(ImageProcessor(TOP_BOTTOM, app_config=config)) == {"Sofia Sans"}
+
+
+def test_unknown_font_family_keeps_frame_fonts(caplog):
+    with caplog.at_level("WARNING"):
+        p = ImageProcessor(TOP_BOTTOM, font_family="No Such Font")
+    assert p.font_family == ""
+    assert _families(p) == {"Sofia Sans"}
+    assert any("No Such Font" in r.getMessage() for r in caplog.records)
+
+
+def test_worker_gets_the_font_family():
+    from photoworkflow_gui.core import frame_processor
+
+    with mock.patch.object(frame_processor, "setup_logging"):
+        frame_processor._init_worker(str(TOP_BOTTOM), "Rubik")
+    try:
+        assert frame_processor._worker_processor.font_family == "Rubik"
+    finally:
+        frame_processor._worker_processor = None

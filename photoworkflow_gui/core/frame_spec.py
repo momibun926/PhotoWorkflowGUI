@@ -276,6 +276,13 @@ class FrameSpec:
     def uses(self, key: str) -> bool:
         return any("{" + key + "}" in t for t in self.texts())
 
+    def with_font_family(self, family: str) -> "FrameSpec":
+        """フォントのファミリーをすべて family にした写し（太さはそのまま）。画面の「フォント」欄で使う。"""
+        from dataclasses import replace
+
+        fonts = {name: FontRef(family, ref.weight) for name, ref in self.fonts.items()}
+        return replace(self, fonts=fonts)
+
 
 # ------------------------------------------------------------------
 # 読み込み

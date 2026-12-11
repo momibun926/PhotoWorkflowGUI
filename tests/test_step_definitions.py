@@ -79,3 +79,13 @@ def test_describe_ignores_missing_or_other_results():
 def test_count():
     assert count(2567) == "2,567"
     assert count(None) == "–"
+
+
+def test_font_choices_come_from_fonts_folder():
+    from photoworkflow_gui.application.steps import FRAME_FONT
+
+    fields = definition("frame").fields(None)
+    font = next(f for f in fields if f.key == "frame.font")
+    choices = font.choices()
+    assert choices[0] == FRAME_FONT == ("フレームのまま", "")
+    assert ("Rubik", "Rubik") in choices and ("Sofia Sans", "Sofia Sans") in choices
