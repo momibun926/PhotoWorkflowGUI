@@ -622,3 +622,24 @@ def test_run_logs_layout_warnings_with_file_name(tmp_path, caplog):
         assert p.run(tmp_path, workers=1) == 1
     messages = [r.getMessage() for r in caplog.records if "フレームの配置" in r.getMessage()]
     assert messages and "narrow.jpg" in messages[0] and "右の余白" in messages[0]
+
+
+def test_rotated_block_is_drawn_without_covering_the_photo():
+    from photoworkflow_gui.core.exif_utils import PhotoMetadata
+
+    p = ImageProcessor(FIXTURES / "vertical_sides.yaml")
+    meta = PhotoMetadata(camera="Z 6III", lens="NIKKOR Z 24-70mm f/4 S", focal_length="35", iso="200",
+                         f_number="4.0", shutter="1/250", exposure_bias="+0.3", exposure_mode="A",
+                         picture_control="", white_balance="Auto", color_temperature="",
+                         date_taken="2026:12:24 10:15:30")
+    photo = Image.new("RGB", (1500, 1000), (200, 30, 30))
+    out = p.compose(photo, meta)
+    layout = p.layout(photo.size, meta)
+    left, top, right, bottom = layout.image_box
+    assert out.crop(layout.image_box).getcolors() == [(1500 * 1000, (200, 30, 30))]   # 写真はそのまま
+    for block in layout.rotated():
+        w, h = block.outer_size
+        region = out.crop((block.x, block.y, block.x + w, block.y + h)).convert("L")
+        assert region.getextrema()[0] < 128                  # 文字（濃い色）が描かれている
+        # 縦長の範囲に描かれている（回してある）
+        assert h > w

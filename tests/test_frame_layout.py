@@ -12,16 +12,13 @@ META = PhotoMetadata(camera="Z 6III", lens="NIKKOR Z 24-70mm f/4 S", focal_lengt
                      white_balance="Auto", color_temperature="", style="Standard", make="NIKON CORPORATION",
                      date_taken="2026:12:24 10:15:30", location="Chiba, Choshi")
 FRAMES = ["standard.yaml", "black.yaml", "top_bottom.yaml", "custom_example.yaml", "right_bottom.yaml",
-          "left_right.yaml", "top_bottom_left.yaml"]
+          "left_right.yaml", "top_bottom_left.yaml", "vertical_sides.yaml"]
 
 
 def _box(part):
-    if isinstance(part, PlacedText):
-        return part.font.getbbox(part.text)[0] + part.x, part.font.getbbox(part.text)[1] + part.y, \
-            part.font.getbbox(part.text)[2] + part.x, part.font.getbbox(part.text)[3] + part.y
-    if isinstance(part, PlacedLogo):
-        return part.x, part.y, part.x + part.image.width, part.y + part.image.height
-    return part.x, part.y, part.x + int(part.height * 0.72), part.y + part.height
+    from photoworkflow_gui.core.frame_layout import _box as box
+
+    return box(part)
 
 
 def _overlaps(a, b):
@@ -242,3 +239,48 @@ def test_warns_when_rows_are_taller_than_the_photo(tmp_path):
         d["blocks"][2]["spacing"] = 0.3     # 右の5行が写真の高さに入らない
     warnings = ImageProcessor(_write(tmp_path, "left_right.yaml", edit)).layout((1500, 1000), META).warnings
     assert len(warnings) == 1 and "3番目のブロック（右の余白）" in warnings[0]
+
+
+# ---- 回したブロック（J5） ----
+def test_rotated_blocks_are_turned_and_follow_the_photo_edges():
+    layout = ImageProcessor(FIXTURES / "vertical_sides.yaml").layout((1500, 1000), META)
+    left, right = sorted(layout.rotated(), key=lambda p: p.x)
+    assert (left.angle, right.angle) == (90, 270)
+    # 回した後の大きさは、幅と高さが入れ替わる
+    assert left.outer_size == (left.size[1], left.size[0])
+    assert left.size[0] > left.size[1]                       # 横書きで組んだときは横長
+    # 左は anchor: end（写真の下端にそろえる）、右は anchor: start（写真の上端にそろえる）
+    assert left.y + left.outer_size[1] == layout.image_box[3]
+    assert right.y == layout.image_box[1]
+    # 余白の中に入り、写真に重ならない
+    assert left.x >= 0 and left.x + left.outer_size[0] <= layout.image_box[0]
+    assert right.x >= layout.image_box[2] and right.x + right.outer_size[0] <= layout.canvas_size[0]
+    assert [t.text for t in left.parts] == ["Z 6III", "NIKKOR Z 24-70mm f/4 S"]
+
+
+def test_rotated_rows_line_up_on_the_anchor_side(tmp_path):
+    """90 で回すと回す前の右端が上に来るので、anchor: start なら行を回す前の右にそろえる。"""
+    def edit(d):
+        d["blocks"][0]["anchor"] = "start"
+    layout = ImageProcessor(_write(tmp_path, "vertical_sides.yaml", edit)).layout((1500, 1000), META)
+    left = min(layout.rotated(), key=lambda p: p.x)
+    ends = {t.x + int(t.font.getlength(t.text)) for t in left.parts}
+    assert ends == {left.size[0]}
+    assert left.y == layout.image_box[1]
+    right_270 = max(layout.rotated(), key=lambda p: p.x)
+    assert {t.x for t in right_270.parts} == {0}            # 270 で anchor: start は回す前の左にそろえる
+
+
+def test_auto_margin_of_rotated_block_is_its_line_height():
+    layout = ImageProcessor(FIXTURES / "vertical_sides.yaml").layout((1500, 1000), META)
+    padding = int(layout.reference * 0.025)
+    right = max(layout.rotated(), key=lambda p: p.x)
+    assert layout.margins["right"] == right.size[1] + 2 * padding
+    assert layout.warnings == []
+
+
+def test_warns_when_rotated_text_is_longer_than_the_photo(tmp_path):
+    def edit(d):
+        d["blocks"][1]["items"][0]["size"] = 0.05
+    warnings = ImageProcessor(_write(tmp_path, "vertical_sides.yaml", edit)).layout((1500, 1000), META).warnings
+    assert len(warnings) == 1 and "2番目のブロック（右の余白）" in warnings[0] and "下へ" in warnings[0]

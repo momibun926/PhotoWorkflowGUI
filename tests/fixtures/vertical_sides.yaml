@@ -1,0 +1,47 @@
+# フレーム「Vertical Sides」: 写真の左右の余白に、写真の辺に沿って縦向きに文字を置く見本。
+# 左はカメラ名とレンズ名（下から上へ読む）、右は撮影データと撮影日（上から下へ読む）。
+# 左右の余白は auto なので、文字の行がちょうど入る幅になる。
+# 書き方は photoworkflow_gui/core/frame_spec.py の説明を参照。
+#
+#   +---+--------------------+---+
+#   | ^ |                    | | |
+#   | | |                    | | |  左: カメラ名・レンズ名（下から上へ）
+#   | | |        写真        | v |  右: 撮影データ・撮影日（上から下へ）
+#   | | |                    |   |
+#   +---+--------------------+---+
+version: 2
+name: Vertical Sides
+
+background: "#FFFFFF"
+
+fonts:
+  bold: {family: Sofia Sans, weight: 400}
+  regular: {family: Sofia Sans, weight: 300}
+
+colors:
+  main: "#1A1A1A"
+  sub: "#666666"
+
+date: {format: "%Y.%m.%d"}
+
+margins: {top: 0.03, bottom: 0.03, left: auto, right: auto, padding: 0.025}
+
+blocks:
+  # 左: カメラ名とレンズ名。左へ回して、写真の下端から上へ読む
+  - area: left
+    rotate: 90
+    anchor: end
+    spacing: 0.03
+    items:
+      - {text: "{camera}", font: bold, size: 0.022, color: main}
+      - {text: "{lens}", font: regular, size: 0.015, color: sub}
+
+  # 右: 撮影データと撮影日。右へ回して、写真の上端から下へ読む
+  - area: right
+    rotate: 270
+    anchor: start
+    items:
+      - {text: "{focal_length_text}   f{f_number}   {shutter}   ISO {iso}   {exposure_bias}EV   {date}", font: regular,
+         size: 0.015, color: sub}
+
+output: {dir: processed_photos_vertical_sides, prefix: Frame_, quality: 100}

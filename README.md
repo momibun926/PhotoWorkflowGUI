@@ -94,6 +94,7 @@ python main.py
 
     ![Top Bottom の見本](docs/images/frame_top_bottom.png)
   - **Right Bottom（`right_bottom.yaml`）・Left Right（`left_right.yaml`）・Top Bottom Left（`top_bottom_left.yaml`）**: 写真の左右の余白に文字を置く見本です。Right Bottom は右の余白にカメラ名・レンズ名（上）と撮影データ（下）、下の余白に撮影日。Left Right は左の余白にカメラ名・レンズ名と撮影日、右の余白に撮影データを1つずつ縦に。Top Bottom Left は上にカメラ名とレンズ名、左に撮影データ、下に撮影設定と撮影地・撮影日を載せます。
+  - **Vertical Sides（`vertical_sides.yaml`）**: 写真の左右の余白に、写真の辺に沿って縦向きに文字を置く見本です。左にカメラ名とレンズ名（下から上へ読む）、右に撮影データと撮影日（上から下へ読む）を載せます。左右の余白は `auto` で、文字の行がちょうど入る幅になります。
 
 ### フォルダの流れ
 
@@ -109,7 +110,7 @@ $env:PHOTOWORKFLOW_THEME = "dark"; python main.py
 
 ## フレームの書き方
 
-フレームは `frames/` の YAML（`version: 2`）で、「余白」と「どの余白のどこに何を置くか（`blocks`）」だけを書きます。同梱のフレーム（`standard.yaml`・`black.yaml`・`top_bottom.yaml`・`custom_example.yaml`・`right_bottom.yaml`・`left_right.yaml`・`top_bottom_left.yaml`）が見本です。細かい説明は `photoworkflow_gui/core/frame_spec.py` の先頭にあります。
+フレームは `frames/` の YAML（`version: 2`）で、「余白」と「どの余白のどこに何を置くか（`blocks`）」だけを書きます。同梱のフレーム（`standard.yaml`・`black.yaml`・`top_bottom.yaml`・`custom_example.yaml`・`right_bottom.yaml`・`left_right.yaml`・`top_bottom_left.yaml`・`vertical_sides.yaml`）が見本です。細かい説明は `photoworkflow_gui/core/frame_spec.py` の先頭にあります。
 
 ```yaml
 version: 2
@@ -137,6 +138,7 @@ output: {dir: processed_photos_my_frame, prefix: Frame_, quality: 100}
 - 余白（エリア）は上下左右の4つです。上下の余白はキャンバスの幅いっぱいで、角も含みます。左右の余白は写真の上端から下端までです。どのエリアでも文字は横書きです。
 - `anchor` は辺に沿った位置で、写真の端が基準です。上下の余白では `start` が左、左右の余白では `start` が上です。
 - 余白の幅の向きの位置は、上下の余白では `valign`（縦）、左右の余白では `align`（横。`start` が左）で決めます。行もこの向きにそろいます。たとえば右の余白に置いて `align: start` と `offset: 0.025` を書くと、写真の右端から少し離して左そろえで並びます。
+- 左右の余白のブロックは `rotate: 90`（左へ回す。下から上へ読む）か `rotate: 270`（右へ回す。上から下へ読む）で、写真の辺に沿って縦向きに置けます。横書きで組んでから回し、回した後の大きさで `anchor`（上下の位置）と `align`（余白の中の横の位置）に置きます。行は `anchor` の側にそろいます。
 - 余白の長さの代わりに `auto` と書くと、その余白はそこに置いた文字やロゴがちょうど入る幅になります（例: `margins: {top: 0.03, bottom: 0.08, left: 0.03, right: auto}`）。部品の外側には `margins.padding`（既定は 0.02）だけ空けます。文字の長さは写真ごとに違うので、`auto` の余白は写真ごとに変わります。
 - `auto` ではない余白から文字やロゴがはみ出すときは、フレーム付与のログに、写真のファイル名と何番目のブロックかを添えて警告を出します。プレビューでも、画像の下のひとことで知らせます。左右の余白は細いので、はみ出すときは余白を広げるか `auto` にしてください。
 - `fit: ink` にすると、行の高さではなく実際の文字の上端〜下端で縦の中央を決めます。`valign: start` と `offset` で、余白の上端からの位置を決めることもできます。
