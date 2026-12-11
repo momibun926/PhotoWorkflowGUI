@@ -11,7 +11,7 @@ import os
 from dataclasses import dataclass
 from typing import List, Optional, Tuple
 
-from PySide6.QtCore import QPointF, QRectF, QSize, Qt
+from PySide6.QtCore import QPointF, QRectF, QSize, Qt, Slot
 from PySide6.QtGui import QColor, QFont, QPainter, QPainterPath, QPen, QPolygonF, QTextDocument, QTextOption
 from PySide6.QtWidgets import (
     QDialog,
@@ -26,13 +26,21 @@ from PySide6.QtWidgets import (
 from photoworkflow_gui.core.folder_flow import FlowValues
 from photoworkflow_gui.ui import theme
 
-#: 箱の種類（背景, 枠, 枠の太さ, 点線か）
-OUTSIDE = (theme.P["SIDE"], theme.P["NUMBER"], 1, True)          # 外から入ってくる
-CHANGED = (theme.P["ACCENT_SOFT"], theme.P["ACCENT"], 2, False)  # 写真が変更される・次の元になる
-NORMAL = (theme.P["CARD"], theme.P["FIELD_LINE"], 1, False)
-LIGHT = (theme.P["SIDE"], theme.P["FIELD_LINE"], 1, False)
+#: 箱の種類 → (背景, 枠, 枠の太さ, 点線か)。色は配色の色の名前（描くときに今の配色の色にする）
+OUTSIDE, CHANGED, NORMAL, LIGHT = "outside", "changed", "normal", "light"
+BOX_STYLES = {
+    OUTSIDE: ("SIDE", "NUMBER", 1, True),          # 外から入ってくる
+    CHANGED: ("ACCENT_SOFT", "ACCENT", 2, False),  # 写真が変更される・次の元になる
+    NORMAL: ("CARD", "FIELD_LINE", 1, False),
+    LIGHT: ("SIDE", "FIELD_LINE", 1, False),
+}
 
-ARROW = QColor(theme.P["SUBTLE"])
+
+def box_style(kind: str) -> Tuple[str, str, int, bool]:
+    """箱の種類の (背景, 枠, 枠の太さ, 点線か)。色は今の配色の #rrggbb。"""
+    bg, line, width, dashed = BOX_STYLES[kind]
+    return theme.P[bg], theme.P[line], width, dashed
+
 MONO = "Consolas, 'BIZ UDGothic', monospace"
 
 
@@ -45,11 +53,11 @@ def _same(a: str, b: str) -> bool:
 @dataclass
 class _Box:
     rect: QRectF
-    style: tuple
+    style: str                 # 箱の種類（BOX_STYLES のキー）
     title: str
     path: str = ""
     extra: str = ""
-    extra_color: str = theme.P["MUTE"]
+    extra_color: str = "MUTE"  # 配色の色の名前
 
 
 class FlowCanvas(QWidget):
@@ -68,7 +76,7 @@ class FlowCanvas(QWidget):
         self._layout()
 
     # ---- 配置 ----
-    def _box(self, x, y, w, h, style, title, path="", extra="", extra_color=theme.P["MUTE"]) -> _Box:
+    def _box(self, x, y, w, h, style, title, path="", extra="", extra_color="MUTE") -> _Box:
         box = _Box(QRectF(x, y, w, h), style, title, path, extra, extra_color)
         self.boxes.append(box)
         return box
@@ -89,7 +97,7 @@ class FlowCanvas(QWidget):
         cam = self._box(a, 176, self.WIDTH_A, 88, OUTSIDE, "カメラ・SDカード", "", "JPEG と RAW")
         # 中: 取り込み元
         src = self._box(b, 40, self.WIDTH_B, 240, CHANGED, "取り込み元 from_camera", v.from_camera,
-                        "② ③ 位置情報をこのフォルダの写真に書き込む", theme.P["ACCENT_TEXT"])
+                        "② ③ 位置情報をこのフォルダの写真に書き込む", "ACCENT_TEXT")
         self._arrow([(gpx.rect.right(), gpx.rect.center().y()), (b, gpx.rect.center().y())])
         self._label(gpx.rect.right() + 4, gpx.rect.center().y() - 24, b - gpx.rect.right() - 8, "① GPX をコピー")
         self._arrow([(cam.rect.right(), cam.rect.center().y()), (b, cam.rect.center().y())], dashed=True)
@@ -169,7 +177,8 @@ class FlowCanvas(QWidget):
         p.end()
 
     def _draw_arrow(self, p: QPainter, points: List[QPointF], head: bool, dashed: bool) -> None:
-        pen = QPen(ARROW, 2)
+        arrow = QColor(theme.P["SUBTLE"])
+        pen = QPen(arrow, 2)
         pen.setCapStyle(Qt.PenCapStyle.RoundCap)
         if dashed:
             pen.setDashPattern([3, 3])
@@ -189,11 +198,11 @@ class FlowCanvas(QWidget):
                              QPointF(end.x() - ux * size - uy * size / 2, end.y() - uy * size + ux * size / 2),
                              QPointF(end.x() - ux * size + uy * size / 2, end.y() - uy * size - ux * size / 2)])
             p.setPen(Qt.PenStyle.NoPen)
-            p.setBrush(ARROW)
+            p.setBrush(arrow)
             p.drawPolygon(tri)
 
     def _draw_box(self, p: QPainter, box: _Box) -> None:
-        bg, line, width, dashed = box.style
+        bg, line, width, dashed = box_style(box.style)
         pen = QPen(QColor(line), width)
         if dashed:
             pen.setStyle(Qt.PenStyle.DashLine)
@@ -207,7 +216,7 @@ class FlowCanvas(QWidget):
             parts.append(f'<div style="font-family:{MONO}; font-size:12px; font-weight:700">'
                          f"{html.escape(box.path)}</div>")
         if box.extra:
-            parts.append(f'<div style="font-size:12px; color:{box.extra_color}; font-weight:700">'
+            parts.append(f'<div style="font-size:12px; color:{theme.P[box.extra_color]}; font-weight:700">'
                          f"{html.escape(box.extra)}</div>")
         doc = QTextDocument()
         doc.setDefaultFont(self.font())
@@ -245,13 +254,12 @@ class FolderFlowDialog(QDialog):
 
         legend = QHBoxLayout()
         legend.setSpacing(16)
+        self._swatches: List[Tuple[QLabel, str]] = []
         for style, text in ((OUTSIDE, "外から入ってくる"), (CHANGED, "写真が変更される・次の元になる"),
                             (NORMAL, "コピー・書き出しの行き先")):
-            bg, line, width, dashed = style
             swatch = QLabel()
             swatch.setFixedSize(18, 13)
-            swatch.setStyleSheet(f"background: {bg}; border: {width}px {'dashed' if dashed else 'solid'} {line};"
-                                 "border-radius: 3px;")
+            self._swatches.append((swatch, style))
             label = QLabel(text)
             label.setProperty("class", "smallMute")
             row = QHBoxLayout()
@@ -260,6 +268,8 @@ class FolderFlowDialog(QDialog):
             row.addWidget(label)
             legend.addLayout(row)
         legend.addStretch(1)
+        self._paint_swatches()
+        theme.notifier.changed.connect(self._on_theme_changed)
 
         self.canvas = FlowCanvas(values)
         page = QWidget()
@@ -288,3 +298,15 @@ class FolderFlowDialog(QDialog):
         box.addWidget(scroll, 1)
         box.addLayout(buttons)
         self.resize(self.canvas.width() + 90, min(self.canvas.height() + 230, 900))
+
+    def _paint_swatches(self) -> None:
+        """凡例の小さな箱を、今の配色で塗る。"""
+        for swatch, style in self._swatches:
+            bg, line, width, dashed = box_style(style)
+            swatch.setStyleSheet(f"background: {bg}; border: {width}px {'dashed' if dashed else 'solid'} {line};"
+                                 "border-radius: 3px;")
+
+    @Slot()
+    def _on_theme_changed(self) -> None:
+        self._paint_swatches()
+        self.canvas.update()

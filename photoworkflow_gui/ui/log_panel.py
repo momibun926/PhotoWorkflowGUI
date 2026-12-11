@@ -8,6 +8,7 @@ import html
 from datetime import datetime
 from typing import List, Optional, Tuple
 
+from PySide6.QtCore import Slot
 from PySide6.QtWidgets import (
     QButtonGroup,
     QDialog,
@@ -24,7 +25,11 @@ from photoworkflow_gui.ui import theme
 from photoworkflow_gui.ui.log_view import LogView
 
 INFO, WARNING, ERROR = "info", "warning", "error"
-_COLORS = {INFO: theme.LOG_TEXT.name(), WARNING: theme.LOG_WARN.name(), ERROR: theme.LOG_ERROR.name()}
+
+
+def _color(level: str) -> str:
+    """ログの行の色（今の配色）。"""
+    return {INFO: theme.LOG_TEXT, WARNING: theme.LOG_WARN, ERROR: theme.LOG_ERROR}[level].name()
 
 
 class LogPanel(QFrame):
@@ -33,6 +38,8 @@ class LogPanel(QFrame):
     def __init__(self, parent: Optional[QWidget] = None) -> None:
         super().__init__(parent)
         self.setObjectName("logPanel")
+        # 配色を切り替えたら、今までの行も新しい色で並べ直す
+        theme.notifier.changed.connect(self._on_theme_changed)
         self.setAccessibleName("ログ")
         self.entries: List[Tuple[str, str]] = []   # (level, text)
 
@@ -75,7 +82,11 @@ class LogPanel(QFrame):
         return not self.problems_button.isChecked() or level in (WARNING, ERROR)
 
     def _append(self, level: str, text: str) -> None:
-        self.view.appendHtml(f'<span style="color:{_COLORS[level]}">{html.escape(text)}</span>')
+        self.view.appendHtml(f'<span style="color:{_color(level)}">{html.escape(text)}</span>')
+
+    @Slot()
+    def _on_theme_changed(self) -> None:
+        self._render()
 
     def _render(self) -> None:
         self.view.clear()

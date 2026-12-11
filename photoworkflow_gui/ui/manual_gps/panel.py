@@ -33,11 +33,11 @@ from photoworkflow_gui.ui.manual_gps.workers import LoadedPhoto, WrittenPhoto, l
 
 logger = logging.getLogger(__name__)
 
-#: GPS の状態ごとのバッジ（文字, 地の色）
+#: GPS の状態ごとのバッジ（文字, 地の色の配色での名前）
 GPS_BADGES = {
-    GPS_YES: ("GPS", theme.P["GPS_YES"]),
-    GPS_NO: ("GPSなし", theme.P["GPS_NO"]),
-    GPS_UNKNOWN: ("GPS ?", theme.SUBTLE.name()),
+    GPS_YES: ("GPS", "GPS_YES"),
+    GPS_NO: ("GPSなし", "GPS_NO"),
+    GPS_UNKNOWN: ("GPS ?", "SUBTLE"),
 }
 
 ROLE_PATH = Qt.ItemDataRole.UserRole          # ファイルのパス
@@ -268,7 +268,8 @@ class ManualGpsPanel(QWidget):
             painter.fillRect(8, 8, size - 16, size - 16, theme.BG)
             painter.setPen(theme.SUBTLE)
             painter.drawText(canvas.rect(), Qt.AlignmentFlag.AlignCenter, "プレビューなし")
-        label, color = GPS_BADGES[state]
+        label, color_key = GPS_BADGES[state]
+        color = theme.P[color_key]
         font = QFont()
         font.setBold(True)
         font.setPixelSize(max(11, size // 13))

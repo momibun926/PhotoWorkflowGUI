@@ -54,7 +54,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     args = parse_args(argv[1:])
 
     # 画面のライブラリは、設定の読み込みより後に読み込む（--version だけのときに Qt を起動しないため）
-    from photoworkflow_gui.ui import theme
+    from photoworkflow_gui.ui import preferences, theme
     from photoworkflow_gui.ui.main_window import MainWindow
     from photoworkflow_gui.ui.runner import QtLogHandler
 
@@ -69,6 +69,8 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     app.setApplicationName(APP_NAME)
     app.setApplicationVersion(__version__)
     app.setWindowIcon(app_icon())
+    # 配色: 環境変数 PHOTOWORKFLOW_THEME → メニューで選んで覚えた配色 → classic
+    theme.set_theme(theme.initial_theme(preferences.saved_theme()))
     theme.apply(app)
 
     window = MainWindow(config_path=args.config, load_config=False)
