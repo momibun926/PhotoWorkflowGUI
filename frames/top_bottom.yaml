@@ -20,7 +20,7 @@ scale: {basis: display, display_box: "18:28"}
 background: "#FFFFFF"   # フレームの色
 
 fonts:
-  bold: {family: Sofia Sans, weight: 500}
+  bold: {family: Sofia Sans, weight: 900}
   regular: {family: Sofia Sans, weight: 100}
 
 colors:
@@ -42,7 +42,7 @@ location:
   language: en                     # en → "Chiba, Choshi" / ja → "千葉県, 銚子市"
   cache_file: location_cache.json  # 調べた地名を覚えておくファイル
 
-margins: {top: 0.050, bottom: 0.13, left: 0.04, right: 0.04}
+margins: {top: 0.038, bottom: 0.13, left: 0.04, right: 0.04}
 
 # fit: line（既定）は行の高さをフォントで決めるので、左右のブロックの行がそろう
 blocks:
@@ -51,7 +51,7 @@ blocks:
     anchor: start
     inset: 0.006
     items:
-      - {text: "{camera}   {lens}", font: bold, size: 0.020, color: main}
+      - {text: "{camera}     {lens}", font: bold, size: 0.02, color: main}
 
   # 左下: 撮影データ2行
   - area: bottom
