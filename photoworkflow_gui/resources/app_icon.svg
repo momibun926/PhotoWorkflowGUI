@@ -1,8 +1,8 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="256" height="256" viewBox="0 0 256 256">
   <!-- 写真整理ワークフローのアイコン: 濃いグレーの地に、重なった写真（整理）と右向きの流れ -->
-  <rect x="4" y="4" width="248" height="248" rx="54" fill="#1a1e26"/>
-  <!-- 絵を 1.32 倍に拡大し、地の中央に置く（余白を減らして絵を目立たせる） -->
-  <g transform="translate(128 128) scale(1.32) translate(-122.7 -116)">
+  <rect x="0" y="0" width="256" height="256" rx="56" fill="#1a1e26"/>
+  <!-- 絵を 1.57 倍に拡大し、地の中央に置く（地の縁まで 8px ほどを残して、余白をできるだけ減らす） -->
+  <g transform="translate(128 128) scale(1.57) translate(-123.46 -116.72)">
     <!-- 後ろの写真 -->
     <rect x="58" y="52" width="124" height="104" rx="12" fill="#ffffff" fill-opacity="0.55" transform="rotate(-8 120 104)"/>
     <!-- 手前の写真 -->
