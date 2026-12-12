@@ -4,7 +4,7 @@
 
 カメラから取り込んだ写真に位置情報を付け、RAW と JPEG を整理してコピーし、ブログ（note など）に載せるためのフレーム付き画像を作るまでを、1つのウィンドウで進められます。
 
-**バージョン 1.0.0**（変更履歴は [CHANGELOG.md](CHANGELOG.md)）
+**バージョン 1.1.0**（変更履歴は [CHANGELOG.md](CHANGELOG.md)）
 
 ## できること
 
@@ -29,7 +29,7 @@
 
 - Windows
 - Python 3.12
-- [ExifTool](https://exiftool.org/) 13.18 以上（別にインストールし、`config.json` にパスを書きます。これより古い版は写真のタイムゾーンを使わないため、PC と違う時間帯で撮った写真の位置がずれます。古い版のときは位置情報書き込みのログ欄に警告が出ます）
+- [ExifTool](https://exiftool.org/) 13.18 以上。できるだけ最新版を使ってください（別にインストールし、`config.json` にパスを書きます。13.18 より古い版は写真のタイムゾーンを使わないため、PC と違う時間帯で撮った写真の位置がずれます。古い版のときは位置情報書き込みのログ欄に警告が出ます）
 
 ## インストール
 
@@ -90,7 +90,7 @@ python main.py
 - **3 手動GPS情報付与**: 「地図で開く」で地図のウィンドウを開きます。対象（すべて／位置情報なし）を選べます。地図はインターネット（OpenStreetMap）から読み込みます。
 - **4 写真整理・コピー**: 「コピー後の元ファイル」で「そのまま残す」を選ぶと、コピーできた元のファイルをゴミ箱へ移しません（GUI 版で足した選択肢。config.json に `"copy": {"trash_sources": false}` と書くと既定にできます）。
 - **6 フレーム付与**: 「プレビュー」で、元フォルダの写真（なければ見本の画像）に選んだフレームを付けた見た目を見られます。「このフレームを使う」でカードの「フレーム」に入ります。フレームの選択肢は `frames/` フォルダにある YAML です。自分用のフレームは `frames/` に置くと選択肢に出ます（書き方は下の「フレームの書き方」）。「フォント」でフォントのファミリーを選ぶと、フレームの文字すべてがそのフォントになります（太さはフレームの指定に近いもの）。選択肢は `fonts/` にあるフォントで、「フレームのまま」ならフレームに書かれたフォントを使います。プレビューにも映り、設定の保存にも含まれます。コマンドラインでは `--set frame.font="Sofia Sans"` のように指定します。
-  - **Top Bottom（`top_bottom.yaml`）**: フレームの上にカメラ名（左）とレンズ名（右）、下に撮影データ2行（左）と、位置のアイコン・撮影地・撮影日（右）を載せます。撮影地は写真の位置情報（GPS）からインターネット（OpenStreetMap の Nominatim）で調べたおおよその地名（例: `Chiba, Choshi`）です。位置情報が無い写真やインターネットにつながらないときは、撮影地とアイコンを出さずに作ります。調べた地名は `location_cache.json` に覚えておき、同じ場所は2回目から調べません。地名の書き方・言語（`ja` で `千葉県, 銚子市`）・撮影日の書き方は YAML の `location` / `date` で、フレームと文字の色は `colors` で変えられます。
+  - **Top Bottom（`top_bottom.yaml`）**: フレームの上の左にカメラ名とレンズ名、下に撮影データ2行（左）と、位置のアイコン・撮影地・撮影日（右）を載せます。撮影地は写真の位置情報（GPS）からインターネット（OpenStreetMap の Nominatim）で調べたおおよその地名（例: `Chiba, Choshi`）です。位置情報が無い写真やインターネットにつながらないときは、撮影地とアイコンを出さずに作ります。調べた地名は `location_cache.json` に覚えておき、同じ場所は2回目から調べません。地名の書き方・言語（`ja` で `千葉県, 銚子市`）・撮影日の書き方は YAML の `location` / `date` で、フレームと文字の色は `colors` で変えられます。
 
     ![Top Bottom の見本](docs/images/frame_top_bottom.png)
   - **Right Bottom（`right_bottom.yaml`）・Left Right（`left_right.yaml`）・Top Bottom Left（`top_bottom_left.yaml`）**: 写真の左右の余白に文字を置く見本です。Right Bottom は右の余白にカメラ名・レンズ名（上）と撮影データ（下）、下の余白に撮影日。Left Right は左の余白にカメラ名・レンズ名と撮影日、右の余白に撮影データを1つずつ縦に。Top Bottom Left は上にカメラ名とレンズ名、左に撮影データ、下に撮影設定と撮影地・撮影日を載せます。
@@ -112,7 +112,7 @@ $env:PHOTOWORKFLOW_THEME = "dark"; python main.py
 
 ## フレームの書き方
 
-フレームは `frames/` の YAML（`version: 2`）で、「余白」と「どの余白のどこに何を置くか（`blocks`）」だけを書きます。同梱のフレーム（`standard.yaml`・`black.yaml`・`top_bottom.yaml`・`custom_example.yaml`・`right_bottom.yaml`・`left_right.yaml`・`top_bottom_left.yaml`・`vertical_sides.yaml`）が見本です。細かい説明は `photoworkflow_gui/core/frame_spec.py` の先頭にあります。
+フレームは `frames/` の YAML（`version: 2`）で、「余白」と「どの余白のどこに何を置くか（`blocks`）」だけを書きます。同梱のフレーム（`standard.yaml`・`black.yaml`・`top_bottom.yaml`・`custom_example.yaml`・`right_bottom.yaml`・`left_right.yaml`・`top_bottom_left.yaml`・`vertical_sides.yaml`）が見本です。すべての設定値の説明は `frames/custom_example.yaml` のコメントにあります（自分のフレームを作るときは、このファイルをコピーして書き換えるのが簡単です）。仕組みの説明は `photoworkflow_gui/core/frame_spec.py` の先頭にあります。
 
 ```yaml
 version: 2
@@ -144,6 +144,59 @@ output: {dir: processed_photos_my_frame, prefix: Frame_, quality: 100}
 - 余白の長さの代わりに `auto` と書くと、その余白はそこに置いた文字やロゴがちょうど入る幅になります（例: `margins: {top: 0.03, bottom: 0.08, left: 0.03, right: auto}`）。部品の外側には `margins.padding`（既定は 0.02）だけ空けます。文字の長さは写真ごとに違うので、`auto` の余白は写真ごとに変わります。
 - `auto` ではない余白から文字やロゴがはみ出すときは、フレーム付与のログに、写真のファイル名と何番目のブロックかを添えて警告を出します。プレビューでも、画像の下のひとことで知らせます。左右の余白は細いので、はみ出すときは余白を広げるか `auto` にしてください。
 - `fit: ink` にすると、行の高さではなく実際の文字の上端〜下端で縦の中央を決めます。`valign: start` と `offset` で、余白の上端からの位置を決めることもできます。
+
+### フレームをアレンジする（Top Bottom の例）
+
+フレームの見た目は、YAML を書き換えるだけで自分好みに変えられます。プログラムを変える必要はなく、`key: value` の形とインデント（字下げ）がわかれば十分です。同梱の Top Bottom（`frames/top_bottom.yaml`）も、次のように書き換えて今の形にしました。
+
+| 変えたいこと | 書き換えたところ |
+|---|---|
+| 上の余白を狭くする | `margins` の `top: 0.065` → `top: 0.038` |
+| カメラ名とレンズ名を左上に1行でまとめる | 右上（`anchor: end`）のブロックを消し、左上の `text` を `"{camera}     {lens}"` にする |
+| 1行目だけ太く、ほかは細くする | `fonts` に `bold: {family: Sofia Sans, weight: 900}` を足して1行目の `font: bold` にし、`regular` の `weight` を 300 → 100 にする |
+| 文字を少し小さくする | `size: 0.024` / `0.02` → `0.02` / `0.018` |
+
+変更前（上の余白の部分）:
+
+```yaml
+fonts:
+  regular: {family: Sofia Sans, weight: 300}
+margins: {top: 0.065, bottom: 0.13, left: 0.04, right: 0.04}
+blocks:
+  - area: top          # 左上: カメラ名
+    anchor: start
+    inset: 0.006
+    items:
+      - {text: "{camera}", font: regular, size: 0.024, color: main}
+  - area: top          # 右上: レンズ名
+    anchor: end
+    inset: 0.006
+    items:
+      - {text: "{lens}", font: regular, size: 0.024, color: main}
+```
+
+変更後:
+
+```yaml
+fonts:
+  bold: {family: Sofia Sans, weight: 900}
+  regular: {family: Sofia Sans, weight: 100}
+margins: {top: 0.038, bottom: 0.13, left: 0.04, right: 0.04}
+blocks:
+  - area: top          # 左上: カメラ名 レンズ名
+    anchor: start
+    inset: 0.006
+    items:
+      - {text: "{camera}     {lens}", font: bold, size: 0.02, color: main}
+```
+
+自分のフレームを作るときの進め方:
+
+1. `frames/` の見本（近い見た目のもの）をコピーして、ファイル名・`name`・`output.dir` を変える
+2. フレーム付与のカードの「プレビュー」を開き、YAML を書き換えては見た目を確かめる
+3. 文字の中身は `text` の `{camera}`・`{date}`・`{location}` などで、位置は `area`・`anchor`・`inset`、大きさは `size`、余白は `margins`、色は `colors`、フォントは `fonts` で変える（全キーの説明は `frames/custom_example.yaml`）
+
+書き間違えたときは、どのキーが違うかをエラーで知らせるので、少しずつ変えて試せます。
 
 ## コマンドラインで実行する
 
@@ -216,7 +269,8 @@ PhotoWorkflowGUI/
 │     └─ theme.py           色とスタイル（配色の候補とダイアログのスタイル）
 ├─ tests/                   pytest のテスト（CUI 版のテストも移してある）。fixtures/ はテスト用に固定したフレーム
 ├─ fonts/ logos/            フレーム付与のフォントとロゴ置き場（CUI 版と同じ）
-├─ frames/                  フレームのレイアウト設定（standard.yaml など）。ここにある YAML が選択肢になる
+├─ frames/                  フレームのレイアウト設定（standard.yaml など）。ここにある YAML が選択肢になる。
+│                           custom_example.yaml はすべての設定値の説明付きの見本
 ├─ config.example.json      config.json の雛形
 ├─ tools/update_map_libs.py 地図ライブラリ（Leaflet など）の版を上げる
 ├─ tools/update_frame_references.py フレームの見た目の比較テストの見本画像を作り直す

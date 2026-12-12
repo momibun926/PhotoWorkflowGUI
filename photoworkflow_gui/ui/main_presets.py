@@ -35,6 +35,7 @@ class PresetsController:
                  is_running: Callable[[], bool], current_values: Callable[[], Values],
                  has_unsaved_changes: Callable[[], bool], load_saved_values: Callable[[], None],
                  refresh_summaries: Callable[[], None]) -> None:
+        """メイン画面の部品と、メイン画面の状態を聞く・変えるための処理を受け取る。"""
         self.session = session
         self.parent = parent
         self.log_panel = log_panel
@@ -52,6 +53,7 @@ class PresetsController:
         self.fill_combo()
 
     def fill_combo(self) -> None:
+        """設定の選択肢を作り直し、今の設定を選ぶ（選び直しの通知は出さない）。"""
         combo = self.combo
         combo.blockSignals(True)
         combo.clear()
@@ -109,6 +111,7 @@ class PresetsController:
             startup=dialog.startup()))
 
     def _stored(self, save: Callable[[], Preset]) -> bool:
+        """save を呼んで設定を保存する。保存できたら選択肢と欄の「保存した値」を読み直す。失敗したら知らせて False。"""
         try:
             preset = save()
         except (PresetError, OSError, ValueError) as e:

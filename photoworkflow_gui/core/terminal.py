@@ -58,6 +58,7 @@ class ProgressView:
         self._drawn = 0         # 上書き表示で、今の行に書いた幅
 
     def item(self, name: str, status: str, problem: bool) -> None:
+        """1件終わったとき。1件ずつ表示する設定なら1行出し、そうでなければ進み具合の行を描き直す（問題があれば上に1行出す）。"""
         if self.per_file:
             line = self._per_file_line(name, status)
             print(console.paint(line, "warning") if problem else line, flush=True)
@@ -73,6 +74,7 @@ class ProgressView:
             self._draw()
 
     def finish(self, detail: str, style: str) -> None:
+        """すべて終わったとき。最後の進み具合の行に「完了」を書いて改行する。"""
         if self.per_file:
             print(console.paint(f"  {self.p.label}: {self.p.current}/{self.p.total} 件 完了（{detail}）", style),
                   flush=True)
@@ -82,6 +84,7 @@ class ProgressView:
         self._drawn = 0
 
     def abort(self, elapsed: str) -> None:
+        """途中で止めたとき。最後の進み具合の行に「中断」を書いて改行する。"""
         if self.per_file:
             print(console.paint(f"  {self.p.label}: {self.p.current}/{self.p.total} 件で中断（{elapsed}）", "error"),
                   flush=True)
@@ -108,6 +111,7 @@ class ProgressView:
                 f"{console._pad(name, p.name_width)}  {console._pad(p.label, console.LABEL_WIDTH)}  {status}")
 
     def _draw(self, final: str = "", final_style: str = "success") -> None:
+        """進み具合の行（見出し・バー・割合・件数・残り時間・ファイル名）を、同じ行に上書きして描く。"""
         p = self.p
         filled = int(BAR_WIDTH * p.percent() / 100)
         bar = "#" * filled + "-" * (BAR_WIDTH - filled)

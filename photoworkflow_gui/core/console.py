@@ -138,6 +138,10 @@ def color_enabled() -> bool:
 
 
 def _decide_color() -> bool:
+    """端末に色（ANSI コード）を付けるかを決める。
+
+    画面へ流すときは常に付ける。auto のときは NO_COLOR・TERM=dumb・端末でない出力先なら付けない。
+    """
     if _sink is not None:
         return True  # 画面側で ANSI コードを色に直す
     if _color_mode == "never":
@@ -348,6 +352,7 @@ class Progress:
     active: Optional["Progress"] = None
 
     def __init__(self, label: str, total: int, names: Iterable[str] = ()) -> None:
+        """label: 進み具合の見出し、total: 全件数、names: 表示するファイル名（名前の列の幅をそろえるため）。"""
         self.label = label
         self.total = total
         self.current = 0

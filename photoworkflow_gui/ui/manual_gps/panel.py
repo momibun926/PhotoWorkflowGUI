@@ -65,6 +65,7 @@ class ManualGpsPanel(QWidget):
     loaded = Signal(int)
 
     def __init__(self, parent: Optional[QWidget] = None, thumb_size: int = 150) -> None:
+        """左にサムネイルの一覧、右に地図と書き込みのボタンを並べる。地図は初めて開くときに作る。"""
         super().__init__(parent)
         self.thumb_size = thumb_size
         self.config: Any = None
@@ -145,6 +146,7 @@ class ManualGpsPanel(QWidget):
 
     # ---- 地図 ----
     def _ensure_map(self) -> None:
+        """地図（QWebEngineView）と、地図の JavaScript とやり取りする仕組み（QWebChannel）を作る。"""
         if self.browser is not None:
             return
         # QtWebEngine は重いので、地図が要るときに初めて読み込む
@@ -207,6 +209,7 @@ class ManualGpsPanel(QWidget):
 
     @Slot(object)
     def _add_item(self, photo: LoadedPhoto) -> None:
+        """読み込んだ写真1枚を一覧に足す。「位置情報なし」だけを出すときは、位置情報がある写真は足さない。"""
         current, total, filename, qimg, gps_info = photo.current, photo.total, photo.filename, photo.image, photo.gps
         self.pbar.setMaximum(total)
         self.pbar.setValue(current)
@@ -226,6 +229,7 @@ class ManualGpsPanel(QWidget):
 
     @Slot(object)
     def _on_load_finished(self, count: int) -> None:
+        """写真を読み終えたとき。枚数と、GPS あり・なし・判定できずの数を出す。"""
         n_yes, n_no, n_unknown = self.count_states()
         if count == 0:
             text = "対象の写真がありません。"
@@ -302,6 +306,7 @@ class ManualGpsPanel(QWidget):
 
     @Slot()
     def _on_selection_changed(self) -> None:
+        """一覧で写真を選んだとき。位置情報がある写真なら、その位置を地図に出す。"""
         self._update_buttons()
         sel = self.list_widget.selectedItems()
         if not sel:
@@ -335,6 +340,7 @@ class ManualGpsPanel(QWidget):
     # ---- 書き込み ----
     @Slot()
     def start_writing(self, confirm: bool = True) -> bool:
+        """選んだ写真に、地図で選んだ位置を別スレッドで書き込む。confirm なら先に確かめる。始めたら True。"""
         selected = self.list_widget.selectedItems()
         if not selected or self.selected_coords is None or self.is_busy():
             return False
@@ -383,6 +389,7 @@ class ManualGpsPanel(QWidget):
 
     @Slot(int, int)
     def _on_write_finished(self, success: int, total: int) -> None:
+        """書き込みが終わったとき。結果を出して written を送る。失敗があれば知らせる。"""
         failed = total - success
         self.status_lbl.setText(
             f"書き込み完了: 成功 {success}・失敗 {failed}" if failed else f"書き込み完了: {success} 枚")

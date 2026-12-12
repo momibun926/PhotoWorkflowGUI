@@ -51,6 +51,7 @@ class StepCard(QFrame):
     fields_changed = Signal()
 
     def __init__(self, step: StepInfo, run_text: str = "実行", parent: Optional[QWidget] = None) -> None:
+        """step: ステップの番号・名前など、run_text: 実行ボタンの文字。"""
         super().__init__(parent)
         self.step = step
         self.state = "idle"
@@ -159,6 +160,7 @@ class StepCard(QFrame):
         self.set_expanded(not self.expanded)
 
     def set_expanded(self, expanded: bool) -> None:
+        """カードを開く・たたむ。"""
         if expanded == self.expanded:
             return
         self.expanded = expanded
@@ -236,6 +238,7 @@ class StepCard(QFrame):
         self._row += 2
 
         def refresh() -> None:
+            """欄が保存した値から変わっていれば、その下に「変更しています」を出す。"""
             changed = field.is_changed()
             note_widget.setVisible(changed and field.key is not None)
             if changed:

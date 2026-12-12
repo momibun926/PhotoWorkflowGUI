@@ -315,6 +315,7 @@ def import_gpx_files(
 # ステップの入口（画面表示つき）
 # ------------------------------------------------------------------
 def _print_summary(options: GpxImportOptions, result: GpxImportResult, started: float) -> None:
+    """位置情報ファイル取り込みの結果のまとめ（取り込んだ・更新・同名の別ファイル・失敗の件数）を表示する。"""
     console.summary_start()
     console.item(f"取り込み元      : {options.source_dir}")
     if result.first_run:

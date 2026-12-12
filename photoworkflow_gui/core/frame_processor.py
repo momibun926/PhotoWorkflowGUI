@@ -182,6 +182,7 @@ class ImageProcessor:
         return None
 
     def _logo(self, item: LogoItem, make: str) -> Optional[Image.Image]:
+        """部品に使うロゴの画像（RGBA）を返す。開いた画像は覚えておき、2枚目からは開き直さない。"""
         path = self.select_logo(item, make)
         if path is None:
             return None

@@ -127,6 +127,7 @@ class ExifToolClient:
     # 永続プロセス（pyexiftool）を使う場合のコンテキストマネージャ
     # ------------------------------------------------------------------
     def __enter__(self) -> "ExifToolClient":
+        """常駐する exiftool（PyExifTool）を起動する。with を抜けると止まる。"""
         # pyexiftoolパッケージは必須依存ではないため、withブロックに入る時点で
         # 初めてimportを試みる（未インストール環境でも単発呼び出し系メソッドは使える）
         try:
@@ -571,6 +572,7 @@ class ExifToolClient:
         timed_out = threading.Event()
 
         def _kill() -> None:
+            """時間切れのとき、exiftool を止める（タイマーのスレッドから呼ばれる）。"""
             timed_out.set()
             if os.name == "nt":
                 # Windows 版 exiftool.exe は内部で perl を子プロセスとして起動するため、
@@ -590,6 +592,7 @@ class ExifToolClient:
         return timer, timed_out
 
     def _popen(self, cmd: List[str], merge_stderr: bool) -> subprocess.Popen:
+        """exiftool を起動する。見つからないときは、パスの設定を案内するエラーにする。"""
         try:
             return subprocess.Popen(
                 cmd,
@@ -605,6 +608,7 @@ class ExifToolClient:
 
     @staticmethod
     def _notify_progress(line: str, on_progress: Optional[Callable[[int, int, str], None]]) -> None:
+        """exiftool の進捗行（-progress の出力）を読み、on_progress(今の件数, 全件数, ファイル名) を呼ぶ。"""
         if on_progress is None:
             return
         m = PATTERN_PROGRESS.match(line)

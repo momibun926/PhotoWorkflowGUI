@@ -105,6 +105,7 @@ def satisfies(version: Version, spec: str) -> bool:
 
 
 def _match_comparator(version: Version, comparator: str) -> bool:
+    """版が比較の条件1つ（">=1.9"、"^1.9.4"、"~1.9"、"1.x" など）を満たすか。"""
     if comparator in ("*", "x", "X", ""):
         return True
     for op in (">=", "<=", ">", "<", "=", "^", "~"):
@@ -236,6 +237,7 @@ def verify_tarball(meta: dict, version: str, tarball: bytes) -> None:
 
 
 def read_from_tarball(tarball: bytes, path: str) -> bytes:
+    """npm の配布ファイル（.tgz）から、path のファイルの中身を取り出す。"""
     with tarfile.open(fileobj=io.BytesIO(tarball), mode="r:gz") as tar:
         for member in tar.getmembers():
             # 配布ファイルの中は "package/dist/leaflet.js" のような形（先頭のフォルダ名は package 以外のこともある）
@@ -266,6 +268,7 @@ def download_verified(meta: dict, package: str, version: str, path: str,
 # ------------------------------------------------------------------
 def plan_updates(assets: List[Asset], metas: Dict[str, dict], allow_major: bool, min_age_days: int,
                  now: Optional[datetime] = None) -> List[Plan]:
+    """パッケージごとに、今の版と更新先の版（無ければ None）、飛ばした版を決める。"""
     plans = []
     for package in dict.fromkeys(a.package for a in assets):
         current = next(a.version for a in assets if a.package == package)
@@ -321,6 +324,7 @@ def _major_hint(plan: Plan, meta: dict, min_age_days: int) -> str:
 
 
 def main(argv: Optional[List[str]] = None) -> int:
+    """地図ライブラリの版番号と integrity を更新する。終了コードを返す。"""
     parser = argparse.ArgumentParser(description="地図ライブラリ（Leaflet など）の版番号と integrity を更新する")
     parser.add_argument("--major", action="store_true", help="大きな版（1.x → 2.x など）も含めて最新版にする")
     parser.add_argument("--dry-run", action="store_true", help="書き換えずに、更新できる版だけ表示する")

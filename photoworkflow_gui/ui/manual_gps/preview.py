@@ -14,7 +14,9 @@ from photoworkflow_gui.ui.manual_gps.workers import apply_orientation
 
 
 class PreviewDialog(QDialog):
+    """写真を大きく表示し、横に撮影情報（EXIF）を並べるウィンドウ。"""
     def __init__(self, path: str, config: Any = None, parent: Optional[QWidget] = None) -> None:
+        """path: 表示する写真、config: 設定（exiftool のパスと RAW の拡張子に使う）。"""
         super().__init__(parent)
         self.path = path
         self.config = config
@@ -54,6 +56,7 @@ class PreviewDialog(QDialog):
             self.exif_label.setText(f"EXIF 取得エラー: {e}")
 
     def _load_image(self) -> None:
+        """写真を向きを直して表示する。RAW は埋め込みの JPEG を使う。"""
         try:
             orientation = manual_gps.read_orientation(Path(self.path), self.config)
             if manual_gps.is_raw(self.path, self.config):

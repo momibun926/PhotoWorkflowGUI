@@ -1,8 +1,9 @@
 # フレーム「Top Bottom」: フレームの上と下に撮影データを載せる。
-# 書き方は photoworkflow_gui/core/frame_spec.py の説明を参照。
+# 各設定値の説明は frames/custom_example.yaml（すべてのキーの説明付きの見本）を参照。
+# 長さは、数値（例: 0.02）なら基準の長さ（scale）に対する比率、"80px" のような文字ならピクセル数。
 #
 #   ┌──────────────────────────────────────────┐
-#   │ カメラ名                          レンズ名 │ ← 上の余白
+#   │ カメラ名  レンズ名                         │ ← 上の余白
 #   │ ┌──────────────────────────────────────┐ │
 #   │ │                 写真                 │ │
 #   │ └──────────────────────────────────────┘ │
@@ -12,44 +13,64 @@
 #
 # 地名は写真の位置情報（GPS）から OpenStreetMap で調べたおおよその場所（例: "Chiba, Choshi"）。
 # 位置情報が無い写真・ネットワークにつながらないときは、地名とアイコンを出さない（撮影日はそのまま）。
-version: 2
-name: Top Bottom
+#
+# ---- アレンジの見本 --------------------------------------------------------
+# このフレームは、YAML の数値と並べ方を書き換えるだけで見た目を変えられる見本でもあります。
+# 最初はカメラ名を左上・レンズ名を右上に別々のブロックで置いていましたが、次のように書き換えて今の形にしました。
+#   1. 上の余白を狭くした             margins.top: 0.065 → 0.038
+#   2. カメラ名とレンズ名を1行にまとめた  右上のブロックを消し、左上の text を "{camera}     {lens}" にした
+#   3. 1行目だけ太く、ほかは細くした     fonts に bold（weight: 900）を足し、regular を weight: 300 → 100 にした
+#   4. 文字を少し小さくした             size: 0.024 / 0.02 → 0.02 / 0.018
+# プログラムは1行も変えていません。このファイルをコピーして name と output.dir を変え、
+# 数値・文字・ブロックの数を変えてプレビューで確かめながら、自分のフレームを作れます。
+# ---------------------------------------------------------------------------
+version: 2  # 書き方の版（いつも 2）
+name: Top Bottom  # 画面の選択肢に出す名前
 
+# 比率で書いた長さの基準。display: note などに貼ったとき、縦写真の文字・余白が横写真と同じ大きさに見えるよう調整する
+# （display_box は表示枠の 幅:高さ）。省略すると写真の長辺が基準（long_side）
 scale: {basis: display, display_box: "18:28"}
 
 background: "#FFFFFF"   # フレームの色
 
+# フォント: 名前 → ファミリー名と太さ（100〜900。普通 400、細字 300、太字 700）。fonts/ フォルダのフォントから探す。
+# 名前は下の文字の font: で使う。フレーム付与のカードの「フォント」欄で選ぶと、ファミリーはそのフォントになる
 fonts:
   bold: {family: Sofia Sans, weight: 900}
   regular: {family: Sofia Sans, weight: 100}
 
+# 色: 名前 → "#RRGGBB"。名前は下の文字の color: で使う
 colors:
   main: "#242203"   # カメラ名・レンズ名
   sub: "#242203"    # 撮影データ・地名・撮影日
 
+# 焦点距離 {focal_length_text} の書き方
 focal_length:
-  show_equivalent: crop
+  show_equivalent: crop   # 35mm換算は、35mmより小さいセンサー（Nikon DX など）のときだけ付ける（always / never）
+  # 換算値を付けるときの書き方
   equivalent_format: "{focal_length}mm ({focal_length_35mm}mm)"
-  equivalent_35mm: []
+  equivalent_35mm: []     # ここに書いたメーカー名（例: [google]）の写真は、換算値だけを出す
 
 # 撮影日 {date} の書き方（strftime の書式。例: "%Y.%m.%d" → 2026.12.24）
 date: {format: "%Y.%m.%d"}
 
 # 撮影地 {location}（GPS の緯度経度から調べる）
 location:
-  enabled: true
+  enabled: true                    # false にすると調べない（{location} は空になる）
   format: "{prefecture}, {city}"   # {prefecture}（都道府県）{city}（市区町村）{country}（国）
   language: en                     # en → "Chiba, Choshi" / ja → "千葉県, 銚子市"
   cache_file: location_cache.json  # 調べた地名を覚えておくファイル
 
+# 写真のまわりの余白（上下左右）
 margins: {top: 0.038, bottom: 0.13, left: 0.04, right: 0.04}
 
+# どのエリア（top / bottom / left / right）のどこ（anchor: start 左 / center / end 右）に何を置くか。
 # fit: line（既定）は行の高さをフォントで決めるので、左右のブロックの行がそろう
 blocks:
   # 左上: カメラ名 レンズ名
   - area: top
     anchor: start
-    inset: 0.006
+    inset: 0.006         # 写真の左端からの距離
     items:
       - {text: "{camera}     {lens}", font: bold, size: 0.02, color: main}
 
@@ -57,7 +78,7 @@ blocks:
   - area: bottom
     anchor: start
     inset: 0.006
-    spacing: 0.034
+    spacing: 0.034       # 行の上端から次の行の上端までの距離
     items:
       - {text: "{focal_length_text}   f{f_number}   {shutter}   ISO {iso}   {exposure_bias}EV", font: regular,
          size: 0.018, color: sub}
@@ -69,9 +90,12 @@ blocks:
     anchor: end
     inset: 0.006
     spacing: 0.034
+    # 1行目の横に位置のアイコン。when が空（位置情報が無い）なら出さない。scale は1行目の文字の高さに対する大きさ、
+    # gap は文字との間隔、color はアイコンの色
     beside: {icon: location, when: "{location}", scale: 1.9, gap: 0.012, color: sub}
     items:
       - {text: "{location}", font: regular, size: 0.018, color: sub}
       - {text: "{date}", font: regular, size: 0.018, color: sub}
 
+# 書き出し: 元の写真と同じフォルダの dir の中に、prefix + 元のファイル名 で保存する。quality は JPEG の画質（1〜100）
 output: {dir: processed_photos_top_bottom, prefix: Frame_, quality: 100}

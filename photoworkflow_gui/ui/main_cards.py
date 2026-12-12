@@ -51,6 +51,7 @@ class MainCards:
     def __init__(self, config: Any, open_card: Callable[[str], None], show_frame_preview: Callable[[], Any],
                  open_tsv: Callable[[], None], open_exif_folder: Callable[[], None],
                  definitions: Sequence[StepDefinition] = DEFINITIONS) -> None:
+        """カードを作るための設定と、カードの中のボタンから呼ぶ処理を受け取る。"""
         self.config = config
         self._open_card = open_card
         self._show_frame_preview = show_frame_preview
@@ -65,6 +66,7 @@ class MainCards:
         self.cards: Dict[str, StepCard] = {d.key: self._build(d) for d in definitions}
 
     def _build(self, definition: StepDefinition) -> StepCard:
+        """ステップの定義から、カード（欄・説明・部品・状態の欄）を1枚作る。"""
         card = StepCard(definition.info, run_text=definition.run_text)
         for item in definition.items:
             if isinstance(item, FieldSpec):
@@ -100,6 +102,7 @@ class MainCards:
         return self.missing_link
 
     def _part_manual_target(self) -> QWidget:
+        """手動GPS情報付与の「対象」（すべて / 位置情報なし）のラジオボタン。"""
         target = QWidget()
         box = QHBoxLayout(target)
         box.setContentsMargins(0, 0, 0, 0)
@@ -115,6 +118,7 @@ class MainCards:
         return target
 
     def _part_exif_buttons(self) -> QWidget:
+        """EXIF抽出・書き出しの「TSV を開く」「フォルダを開く」ボタン。"""
         buttons = QWidget()
         box = QHBoxLayout(buttons)
         box.setContentsMargins(0, 4, 0, 0)

@@ -50,6 +50,7 @@ class QtLogHandler(logging.Handler):
         self._sink = sink
 
     def emit(self, record: logging.LogRecord) -> None:
+        """警告以上のログを、画面のスレッドへシグナルで渡す。"""
         try:
             text = self.format(record)
         except Exception:  # noqa: BLE001 ログの失敗で処理を止めない

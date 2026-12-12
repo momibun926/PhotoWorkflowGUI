@@ -35,6 +35,7 @@ class _ConsoleHandler(logging.StreamHandler):
         self.addFilter(lambda record: not getattr(record, "shown_on_screen", False))
 
     def emit(self, record: logging.LogRecord) -> None:
+        """進み具合の行が出ているときは一度消してからログを書き、書いた後で描き直す（行が混ざらないように）。"""
         from .console import Progress  # console は logging_config に依存しないため、ここで読み込む
 
         active = Progress.active
@@ -53,6 +54,7 @@ class _ConsoleFormatter(logging.Formatter):
     """
 
     def format(self, record: logging.LogRecord) -> str:
+        """端末向けの1行にする。例外の詳細（traceback）は端末に出さず、警告・エラーには色を付ける。"""
         from .console import paint  # console は logging_config に依存しないため、ここで読み込む
 
         saved = record.exc_info, record.exc_text, record.stack_info

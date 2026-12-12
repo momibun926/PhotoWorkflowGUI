@@ -215,6 +215,7 @@ class Block:
 
 @dataclass(frozen=True)
 class Output:
+    """書き出し先のフォルダ（dir）・ファイル名の頭（prefix）・JPEG の画質（quality）と色の間引き（subsampling）。"""
     dir: str
     prefix: str = "Frame_"
     quality: int = constants.JPEG_QUALITY
@@ -232,6 +233,7 @@ class FocalLength:
 
 @dataclass(frozen=True)
 class DateFormat:
+    """{date}（撮影日）の書き方。format は strftime の書式。"""
     format: str = constants.DATE_DISPLAY_FORMAT
 
 
@@ -300,6 +302,7 @@ class _Reader:
         return FrameSpecError(f"{self.source} の {where}: {message}")
 
     def mapping(self, value: Any, where: str, keys: Sequence[str], required: Sequence[str] = ()) -> Dict[str, Any]:
+        """辞書であること、知らないキーが無いこと、必須のキーがあることを確かめて返す。"""
         if not isinstance(value, dict):
             raise self.fail(where, "キーと値の形（key: value）で書いてください")
         unknown = [k for k in value if k not in keys]
@@ -316,6 +319,7 @@ class _Reader:
         return str(value)
 
     def length(self, value: Any, where: str, allow_auto: bool = False) -> Length:
+        """長さ（数値か "80px"）を確かめて返す。allow_auto のときは、エラーの案内に auto も出す。"""
         hint = "長さは数値（比率）か \"80px\"" + ("、auto" if allow_auto else "") + " で書いてください"
         if isinstance(value, bool):
             raise self.fail(where, hint)
@@ -440,6 +444,7 @@ def parse_frame_spec(data: Any, source: str = "フレームの設定", path: Opt
 
 
 def _block(r: _Reader, value: Any, where: str, fonts: Mapping[str, FontRef], colors: Mapping[str, str]) -> Block:
+    """blocks の1つを Block にする。エリアに合わないキー（left / right の valign など）や、行の間隔の書き忘れはエラー。"""
     b = r.mapping(value, where, ("area", "anchor", "inset", "valign", "align", "fit", "offset", "spacing", "beside",
                                  "rotate", "items"),
                   ("area", "anchor", "items"))
@@ -496,6 +501,7 @@ def _check_color(r: _Reader, value: Any, where: str, colors: Mapping[str, str]) 
 
 
 def _item(r: _Reader, value: Any, where: str, fonts: Mapping[str, FontRef], colors: Mapping[str, str]) -> Item:
+    """items の1つを TextItem か LogoItem にする。logo キーがあればロゴ、なければ文字。"""
     if isinstance(value, dict) and "logo" in value:
         outer = r.mapping(value, where, ("logo", "spacing"))
         lo = r.mapping(outer["logo"], f"{where} の logo", ("dir", "makers", "fallback", "height", "opacity"),

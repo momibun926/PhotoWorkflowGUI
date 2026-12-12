@@ -73,6 +73,7 @@ class FolderField(Field):
     """フォルダの欄と「参照…」ボタン。"""
 
     def __init__(self, label: str, key: Optional[str], parent: Optional[QWidget] = None) -> None:
+        """フォルダの欄（入力欄と「参照…」ボタン）を作る。"""
         super().__init__(label, key)
         self.edit = QLineEdit(parent)
         self.edit.setAccessibleName(label)
@@ -97,6 +98,7 @@ class TextField(Field):
     """1行の文字の欄（右に説明を添えられる）。"""
 
     def __init__(self, label: str, key: Optional[str], hint: str = "", width: int = 160) -> None:
+        """文字の欄を作る。hint は欄の下に出す説明、width は欄の最大の幅。"""
         super().__init__(label, key)
         self.edit = QLineEdit()
         self.edit.setAccessibleName(label)
@@ -116,6 +118,7 @@ class ChoiceField(Field):
     """選択の欄。options は (表示, 値) の並び。"""
 
     def __init__(self, label: str, key: Optional[str], options: Sequence[Tuple[str, Any]], width: int = 240) -> None:
+        """選択肢の欄を作る。options は（表示する文字, 値）の並び。"""
         super().__init__(label, key)
         self.combo = QComboBox()
         self.combo.setAccessibleName(label)

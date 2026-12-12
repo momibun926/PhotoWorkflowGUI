@@ -29,6 +29,7 @@ class SaveDialog(QDialog):
     def __init__(self, existing: Iterable[str], name: str = "", memo: str = "",
                  include: Optional[Iterable[str]] = None, startup: bool = False,
                  parent: Optional[QWidget] = None) -> None:
+        """existing: 今ある設定の名前（同じ名前の確認に使う）。name 〜 startup は欄の初めの値。"""
         super().__init__(parent)
         self.setWindowTitle("名前を付けて保存")
         self.setMinimumWidth(540)
@@ -109,6 +110,7 @@ class PresetsDialog(QDialog):
     changed = Signal(str, str)
 
     def __init__(self, store: PresetStore, current: Optional[str], parent: Optional[QWidget] = None) -> None:
+        """store: 保存した設定の置き場、current: 今使っている設定の名前。"""
         super().__init__(parent)
         self.store = store
         self.current = current
@@ -150,6 +152,7 @@ class PresetsDialog(QDialog):
         self.refresh()
 
     def refresh(self) -> None:
+        """設定の一覧を作り直す。"""
         while self.list_box.count():
             item = self.list_box.takeAt(0)
             if item.widget():
@@ -163,6 +166,7 @@ class PresetsDialog(QDialog):
             self.list_box.addWidget(self._row(preset))
 
     def _row(self, preset: Preset) -> QFrame:
+        """設定1つの行（名前・印・メモ・保存日時・ボタン）を作る。"""
         row = QFrame()
         row.setObjectName("presetRow")
         row.setProperty("current", preset.name == self.current)
@@ -197,6 +201,7 @@ class PresetsDialog(QDialog):
         return row
 
     def _run(self, action, old: str = "", new: str = "") -> bool:
+        """action を実行し、成功したら一覧を作り直して changed(old, new) を送る。失敗したら知らせて False。"""
         try:
             action()
         except (PresetError, OSError) as e:
@@ -210,6 +215,7 @@ class PresetsDialog(QDialog):
         self._run(lambda: self.store.set_startup(None if preset.startup else preset.name))
 
     def _rename(self, preset: Preset) -> None:
+        """新しい名前を聞いて、設定の名前を変える。"""
         new, ok = QInputDialog.getText(self, "名前を変更", "新しい名前", text=preset.name)
         new = new.strip()
         if not ok or not new or new == preset.name:

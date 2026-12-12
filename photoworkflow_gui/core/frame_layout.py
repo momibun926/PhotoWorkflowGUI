@@ -43,6 +43,7 @@ Font = Union[ImageFont.FreeTypeFont, ImageFont.ImageFont]
 
 @dataclass(frozen=True)
 class PlacedText:
+    """置き場所が決まった文字1行（x, y は ImageDraw.text に渡す位置。行の左上）。"""
     x: int
     y: int
     text: str
@@ -52,6 +53,7 @@ class PlacedText:
 
 @dataclass(frozen=True)
 class PlacedLogo:
+    """置き場所が決まったロゴ（x, y は画像の左上）。"""
     x: int
     y: int
     image: Image.Image     # 大きさをそろえた RGBA の画像
@@ -59,6 +61,7 @@ class PlacedLogo:
 
 @dataclass(frozen=True)
 class PlacedIcon:
+    """置き場所が決まったアイコン（x, y は左上、height は高さ。幅は height から決まる）。"""
     x: int
     y: int
     height: int
@@ -294,6 +297,10 @@ class FrameLayouter:
                 f"margins.{block.area} を広げるか auto にするか、文字を小さくしてください")
 
     def _rows(self, block: Block, ref: float, values: Mapping[str, str], make: str) -> List[_Row]:
+        """ブロックの部品を上から順に並べ、行ごとの大きさと縦の位置（ブロックの上端からの距離）を求める。
+
+        空の行は skip_if_empty なら詰める。ロゴが見つからない部品は飛ばす。
+        """
         rows: List[_Row] = []
         y_rel = 0
         for item in block.items:
@@ -336,6 +343,11 @@ class FrameLayouter:
 
     def _place_block(self, block: Block, area: Tuple[int, int, int, int], image_box: Tuple[int, int, int, int],
                      ref: int, values: Mapping[str, str], make: str) -> List[Part]:
+        """ブロック1つをエリアの中に置き、置いた部品（文字・ロゴ・アイコン）の一覧を返す。
+
+        area はエリアの範囲、image_box は写真の範囲（anchor の基準）、ref は比率で書いた長さの基準。
+        rotate のブロックは横書きで組んでから回し、回した後の大きさで置く。
+        """
         rows = self._rows(block, ref, values, make)
         if not rows:
             return []

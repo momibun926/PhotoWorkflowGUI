@@ -1,45 +1,196 @@
 # フレーム「Custom」: 正方形（縦写真は 4:5）のキャンバスに、左下へ撮影データ3行、右下へロゴを置く見本。
-# 書き方は photoworkflow_gui/core/frame_spec.py の説明を参照。
+#
+# このファイルは「すべての設定値の説明付きの見本」も兼ねています。自分のフレームを作るときは、
+# このファイルをコピーして名前を変え（例: frames/my_frame.yaml）、値を書き換えてください。
+# frames/ に置いた YAML は、フレーム付与のカードの「フレーム」の選択肢に name の名前で出ます。
+# 書き換えたら、カードの「プレビュー」で見た目を確かめられます（ファイルは作りません）。
+#
+#   ┌────────────────────────────────┐
+#   │ ┌────────────────────────────┐ │
+#   │ │                            │ │
+#   │ │            写真            │ │
+#   │ │                            │ │
+#   │ └────────────────────────────┘ │
+#   │ カメラ名                  ロゴ │ ← 下の余白
+#   │ レンズ名                       │
+#   │ 焦点距離 F値 SS ISO            │
+#   └────────────────────────────────┘
+#
+# ---- 書き方の決まり ---------------------------------------------------------
+#   - 知らないキーや打ち間違いはエラーになります（黙って無視しません）。エラーにはキーの場所が出ます
+#   - 長さは2通りで書きます
+#       数値（例: 0.02）  … 基準の長さ（下の scale）に対する比率。写真の大きさが違っても同じ見た目になる
+#       "80px" のような文字 … ピクセル数（写真の大きさによらず同じピクセル数）
+#   - 色は "#RRGGBB"（例: "#1A1A1A"）。# で始まるので必ず " で囲む
+#   - 「省略可」と書いたキーは、書かなければ（ ）の既定値になります
+#   - 細かい仕組みは photoworkflow_gui/core/frame_spec.py の先頭の説明にあります
+# ---------------------------------------------------------------------------
+
+# 書き方の版。いつも 2（必須）。これが無い古い書き方の YAML は読みません
 version: 2
+
+# 画面の選択肢に出す名前（必須）
 name: Custom
 
+# 比率で書いた長さの基準（省略可。省略すると basis: long_side）
+#   basis: long_side … 写真の長辺を基準にする。横写真も縦写真も、長辺に対して同じ比率になる
+#   basis: display   … note などに貼ったとき、縦写真の文字・ロゴ・余白が横写真と同じ大きさに見えるよう基準を決める。
+#                      note などは画像を記事の幅に合わせて縮め、縦長の画像はさらに表示枠に収まるよう縮めるため
+#   display_box      … basis: display のときの表示枠の 幅:高さ（省略すると "4:5"）。note なら "4:5" 〜 "18:28" くらい
 scale: {basis: display, display_box: "4:5"}
 
+# フレーム（余白）の色（必須）
 background: "#FFFFFF"
 
+# フォント（必須）: 名前 → ファミリー名と太さ
+#   名前（ここでは bold / regular）は自由に付けてよく、下の文字の font: で使う
+#   family … fonts/ フォルダにあるフォントのファミリー名（例: Sofia Sans、Rubik、Inter、M PLUS 1p）。
+#            fonts/ に .ttf / .otf を置くと使えるようになる。見つからないときは Pillow の既定のフォントになり、ログで知らせる
+#   weight … 太さ 100〜900（省略すると 400）。100 極細・300 細字・400 普通・700 太字・900 極太。
+#            その太さのファイルが無ければ、いちばん近い太さを使う
+#   メイン画面のフレーム付与のカードの「フォント」欄で選ぶと、ここのファミリーはすべてそのフォントになる（太さはそのまま）
 fonts:
   bold: {family: Sofia Sans, weight: 400}
   regular: {family: Sofia Sans, weight: 300}
 
+# 色（省略可）: 名前 → 色。名前は自由に付けてよく、下の文字の color: で使う（color に "#RRGGBB" を直接書いてもよい）
 colors:
   main: "#1A1A1A"
   sub: "#777777"
   accent: "#B08D57"
 
+# 焦点距離 {focal_length_text} の書き方（省略可）
 focal_length:
+  # 35mm 換算の焦点距離を付けるか（省略すると crop）
+  #   crop   … 35mm より小さいセンサー（Nikon DX など）のときだけ付ける。例: "35mm (52.5mm)"。フルサイズは "35mm"
+  #   always … 換算値が写真にあれば、いつも付ける
+  #   never  … 付けない
   show_equivalent: crop
+  # 換算値を付けるときの書き方。{focal_length}（実際の焦点距離）と {focal_length_35mm}（換算値）を使える
   equivalent_format: "{focal_length}mm ({focal_length_35mm}mm)"
+  # このメーカー名（EXIF の Make に含まれる文字。大文字小文字は区別しない）の写真は、換算値だけを出す。
+  # スマホは実際の焦点距離（6.9mm など）がわかりにくいので、[google] と書くと Pixel は "24mm" だけになる
   equivalent_35mm: []
 
+# 撮影日 {date} の書き方（省略可。省略すると "%Y-%m-%d" → 2026-12-24）
+#   strftime の書式。%Y 年（4桁）・%m 月・%d 日・%H 時・%M 分。例: "%Y.%m.%d" → 2026.12.24、"%b %d, %Y" → Dec 24, 2026
+# date: {format: "%Y.%m.%d"}
+
+# 撮影地 {location} の調べ方（省略可。文字に {location} を使ったときだけ調べる）
+#   写真の位置情報（GPS）から OpenStreetMap（Nominatim）でおおよその地名を調べる。インターネットが必要。
+#   位置情報が無い写真・調べられないときは {location} が空になる
+#   enabled    … false にすると調べない（{location} はいつも空。省略すると true）
+#   format     … 地名の書き方。{prefecture}（都道府県・州）{city}（市区町村）{country}（国）{name}（地名）を使える。
+#                空の項目とその前後の "," は詰める（省略すると "{prefecture}, {city}"）
+#   language   … 地名の言語。en → "Chiba, Choshi"、ja → "千葉県, 銚子市"（省略すると en）
+#   zoom       … 地名の細かさ（Nominatim の zoom）。10 で市区町村、14 で町名くらい（省略すると 10）
+#   cache_file … 調べた地名を覚えておくファイル。同じ場所は2回目から問い合わせない。
+#                相対パスはこの YAML のあるフォルダが基準（省略すると location_cache.json）
+# location:
+#   enabled: true
+#   format: "{prefecture}, {city}"
+#   language: en
+#   zoom: 10
+#   cache_file: location_cache.json
+
+# 写真のまわりの余白（必須）
+#   top / bottom / left / right … 上下左右の余白の幅（省略した辺は 0）。
+#                                 auto と書くと、その余白に置いた文字やロゴがちょうど入る幅になる（frames/vertical_sides.yaml）
+#   padding … auto の余白で、文字やロゴの外側に空ける距離（省略すると 0.02）
+#   aspect  … キャンバス全体（写真 + 余白）の比率をそろえる（省略可）。足りない分の余白を足す
+#     ratio    … 幅:高さ（例: "1:1"、"4:5"、"3:2"）
+#     portrait … 縦写真だけ別の比率にするとき（省略すると縦写真も ratio）
+#     fill     … 高さを足すときの配分。center（上下に半分ずつ）/ top（上だけ）/ bottom（下だけ）。
+#                幅を足すときは、いつも左右に半分ずつ（省略すると center）
 margins:
   top: 0.03
   bottom: 0.11
   left: 0.03
   right: 0.03
-  # キャンバス全体の比率（幅:高さ）。足りない分の余白を足す（fill: 高さを足すときの配分 center / top / bottom）
   aspect: {ratio: "1:1", portrait: "4:5", fill: center}
 
+# どの余白のどこに、何を置くか（必須。1つ以上）。1つのブロックは、上から順に並べる部品（文字・ロゴ）のまとまり
+#
+# ブロックのキー:
+#   area    … どの余白に置くか（必須）
+#               top / bottom … 写真の上 / 下の余白。キャンバスの幅いっぱいで、四隅もこちらに含む
+#               left / right … 写真の左 / 右の余白。写真の上端から下端まで（四隅は含まない）
+#   anchor  … 余白の辺に沿った位置（必須）。写真の端が基準
+#               top / bottom では start（左）/ center（中央）/ end（右）
+#               left / right では start（上）/ center（中央）/ end（下）
+#   inset   … anchor の基準の端（写真の端）からの距離。start なら右へ / 下へ、end なら左へ / 上へずらす。
+#             center では使わない（省略すると 0）
+#   valign  … top / bottom の余白の中の縦の位置（省略すると center）
+#               center（余白の縦の中央）/ start（余白の上端から offset）/ end（余白の下端から offset）
+#   align   … left / right の余白の中の横の位置。行もこの向きにそろう（省略すると center）
+#               center（余白の横の中央）/ start（余白の左端から offset）/ end（余白の右端から offset）
+#             ※ top / bottom では align、left / right では valign は書けない（エラーになる）
+#   offset  … 余白の幅の向きのずれ。center なら下 / 右へ、start なら上端 / 左端から、end なら下端 / 右端からの距離（省略すると 0）
+#   fit     … ブロックの縦の大きさの測り方（省略すると line）
+#               line … フォントの行の高さで測る。文字の中身によらないので、左右に並べたブロックの行の高さがそろう
+#               ink  … 実際の文字の上端〜下端で測る。余白の中で見た目の上下の空きがそろう
+#   spacing … 行の上端から次の行の上端までの距離。部品が2つ以上なら、ここか部品の spacing のどちらかが必要
+#   rotate  … left / right のブロックだけ。90（左へ回す。下から上へ読む）/ 270（右へ回す。上から下へ読む）（省略すると 0）。
+#             横書きで組んでから回し、回した後の大きさで anchor と align に置く（frames/vertical_sides.yaml）
+#   beside  … ブロックの1行目の横に置くアイコン（省略可。frames/top_bottom.yaml）
+#               icon  … 今は location（位置のピン）だけ（必須）
+#               when  … この文字が空ならアイコンを出さない。例: "{location}"（位置情報が無い写真では出さない）
+#               scale … 1行目の文字の高さ（大文字の上端〜ベースライン）に対するアイコンの大きさ（省略すると 1.9）
+#               gap   … アイコンと文字の間隔（省略すると 0.008）
+#               color … アイコンの色。colors の名前か "#RRGGBB"（省略すると1行目の文字の色）
+#             行を左にそろえるブロック（top / bottom の anchor: start、left / right の align: start）では文字の右に、それ以外では文字の左に置く
+#   items   … 部品のリスト（必須。1つ以上）。上から順に並べる
+#
+# 文字の部品のキー:
+#   text          … 出す文字（必須）。{camera} のような項目を書くと、写真ごとの値に置き換わる（下の一覧）
+#   font          … 上の fonts の名前（必須）
+#   size          … 文字の大きさ（必須）。数値なら基準の長さに対する比率
+#   color         … colors の名前か "#RRGGBB"（必須）
+#   spacing       … 前の行の上端からこの行の上端までの距離（省略するとブロックの spacing）
+#   skip_if_empty … true にすると、文字が空のときその行を詰める（省略すると false。空でも場所を空けたまま）
+#
+# ロゴの部品のキー（logo: の下に書く。spacing は logo: と同じ高さに書く）:
+#   height   … ロゴの高さ（必須）。幅は画像の縦横比のまま
+#   dir      … ロゴの画像を置くフォルダ。相対パスはこの YAML のあるフォルダ → アプリのフォルダの順に探す（省略すると logos）
+#   makers   … メーカー名 → ファイル名。EXIF の Make にキーの文字が含まれていれば、そのファイルを使う（大文字小文字は区別しない）
+#   fallback … どのメーカーにも当たらないときに使うファイル（省略するとロゴなし）
+#   opacity  … 不透明度 0〜1（省略すると 1。0.5 で半透明）
+#   ロゴは makers → dir の中の「メーカー名.png」（"NIKON CORPORATION" → nikon.png）→ fallback の順に探す
+#
+# text に使える項目（写真に無い値は空になる。一覧に無い項目は空になり、ログで知らせる。{ } そのものを出すときは {{ }} と書く）:
+#   {camera}             カメラ名（config.json の表記ゆれの補正のあと）
+#   {lens}               レンズ名
+#   {make}               メーカー名（EXIF の Make そのまま。例: NIKON CORPORATION）
+#   {focal_length}       焦点距離（数値だけ。例: 35）
+#   {focal_length_35mm}  35mm 換算の焦点距離（数値だけ）
+#   {focal_length_text}  単位付きの焦点距離（上の focal_length の書き方。例: 35mm (52.5mm)）
+#   {f_number}           F値（例: 5.6）
+#   {shutter}            シャッタースピード（例: 1/250）
+#   {iso}                ISO 感度
+#   {exposure_bias}      露出補正（例: +0.3）
+#   {exposure_mode}      露出モード（例: A、M）
+#   {white_balance}      ホワイトバランス
+#   {color_temperature}  色温度（例: (5500K)）
+#   {picture_control}    Nikon のピクチャーコントロール
+#   {scene}              撮影シーン（例: Standard、Night）
+#   {processing}         撮影処理（例: HDR+）
+#   {style}              仕上げの設定。Nikon はピクチャーコントロール、それが無い機種は「撮影シーン (撮影処理)」
+#   {date}               撮影日（上の date の書き方）
+#   {date_taken}         撮影日時（EXIF そのまま。例: 2026:12:24 10:15:30）
+#   {location}           撮影地（上の location の調べ方）
 blocks:
+  # 左下: カメラ名・レンズ名・撮影データの3行。fit: ink で、実際の文字の上端〜下端を余白の縦の中央に置く
   - area: bottom
     anchor: start
     fit: ink
-    spacing: 0.028
+    spacing: 0.028         # 1行目の上端から2行目の上端まで（2行目・3行目は自分の spacing が優先）
     items:
       - {text: "{camera}", font: bold, size: 0.022, color: main}
       - {text: "{lens}", font: regular, size: 0.014, color: accent, spacing: 0.030}
       - {text: "{focal_length_text}   f/{f_number}   {shutter}s   ISO {iso}", font: regular, size: 0.012,
          color: sub, spacing: 0.022}
 
+  # 右下: メーカーのロゴ（logos/ に「メーカー名.png」を置くと入る。無ければロゴなし）
   - area: bottom
     anchor: end
     items:
@@ -47,5 +198,13 @@ blocks:
           dir: logos
           makers: {nikon: nikon.png, google: google.png}
           height: 0.0506
+          # fallback: default.png   # どのメーカーにも当たらないときのロゴ
+          # opacity: 1.0            # 不透明度 0〜1
 
+# 書き出し（必須）
+#   dir         … 書き出すフォルダの名前。元の写真と同じフォルダの中に作る（必須）
+#   prefix      … 書き出すファイル名の頭。Frame_ なら DSC_0001.JPG → Frame_DSC_0001.jpg（省略すると Frame_）
+#   quality     … JPEG の画質 1〜100。大きいほどきれいでファイルが大きい（省略すると 95）
+#   subsampling … JPEG の色情報の間引き。0（4:4:4。間引かない）/ 1（4:2:2）/ 2（4:2:0）。
+#                 0 は文字の縁に色にじみが出ない（省略すると 0）
 output: {dir: processed_photos_custom, prefix: Frame_, quality: 100}

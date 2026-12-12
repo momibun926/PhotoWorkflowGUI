@@ -52,6 +52,7 @@ def _same(a: str, b: str) -> bool:
 
 @dataclass
 class _Box:
+    """図の箱1つ（場所・種類・見出し・パス・補足）。"""
     rect: QRectF
     style: str                 # 箱の種類（BOX_STYLES のキー）
     title: str
@@ -88,6 +89,7 @@ class FlowCanvas(QWidget):
         self.labels.append((QRectF(x, y, w, 18), text))
 
     def _layout(self) -> None:
+        """欄の値から、図の箱・矢印・ラベルの位置を決める（左から、外から入るもの・取り込み元・コピー先・書き出し先の4列）。"""
         v = self.values
         a, b, c, d = self.COL_A, self.COL_B, self.COL_C, self.COL_D
 
@@ -162,6 +164,7 @@ class FlowCanvas(QWidget):
 
     # ---- 描画 ----
     def paintEvent(self, event) -> None:  # noqa: N802
+        """矢印・箱・ラベルの順に描く（箱が矢印の上に来るように）。"""
         p = QPainter(self)
         p.setRenderHint(QPainter.RenderHint.Antialiasing)
         for points, head, dashed in self.arrows:
@@ -177,6 +180,7 @@ class FlowCanvas(QWidget):
         p.end()
 
     def _draw_arrow(self, p: QPainter, points: List[QPointF], head: bool, dashed: bool) -> None:
+        """points を結ぶ線を描き、head なら最後に矢じりを付ける。dashed なら点線。"""
         arrow = QColor(theme.P["SUBTLE"])
         pen = QPen(arrow, 2)
         pen.setCapStyle(Qt.PenCapStyle.RoundCap)
@@ -202,6 +206,7 @@ class FlowCanvas(QWidget):
             p.drawPolygon(tri)
 
     def _draw_box(self, p: QPainter, box: _Box) -> None:
+        """箱を描き、見出し・パス・補足を中に書く。"""
         bg, line, width, dashed = box_style(box.style)
         pen = QPen(QColor(line), width)
         if dashed:
@@ -241,6 +246,7 @@ class FolderFlowDialog(QDialog):
     """フォルダの流れ（説明用）。閉じるまでメイン画面と並べて見られる。"""
 
     def __init__(self, values: FlowValues, setting_name: str, parent: Optional[QWidget] = None) -> None:
+        """values: 図に出す欄の値、setting_name: 使っている設定の名前（説明の文に出す）。"""
         super().__init__(parent)
         self.setWindowTitle("フォルダの流れ")
         self.setObjectName("flowDialog")

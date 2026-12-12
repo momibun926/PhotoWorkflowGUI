@@ -178,6 +178,7 @@ def _gps_tag(r: GpsTagResult) -> Outcome:
 
 
 def _copy(r: CopyResult) -> Outcome:
+    """写真整理・コピーの結果を、カードの欄とログの一言にする。"""
     return Outcome(
         values={
             "jpeg": f"{count(r.jpeg_copied)} / {count(r.jpeg_total)}",
