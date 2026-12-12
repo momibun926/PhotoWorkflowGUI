@@ -43,6 +43,7 @@ class FramePreviewDialog(QDialog):
 
     def __init__(self, options: Sequence[Tuple[str, Any]], frame: Any, folder: Optional[Path],
                  config: Any = None, parent: Optional[QWidget] = None) -> None:
+        """options: フレームの選択肢、frame: 初めに選ぶフレーム、folder: 写真を選ぶフォルダ、config: 設定。"""
         super().__init__(parent)
         self.setWindowTitle("フレームのプレビュー")
         self.setObjectName("previewDialog")
@@ -204,6 +205,7 @@ class FramePreviewDialog(QDialog):
     # ---- 操作 ----
     @Slot()
     def _browse(self) -> None:
+        """ファイルを選ぶ画面で写真を選び、写真の選択肢に足して選ぶ。"""
         start = str(self.folder) if self.folder else ""
         name, _ = QFileDialog.getOpenFileName(self, "写真を選ぶ", start, "写真 (*.jpg *.jpeg *.png)")
         if not name:

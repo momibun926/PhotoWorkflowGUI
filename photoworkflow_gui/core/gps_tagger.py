@@ -178,6 +178,7 @@ class _FileStatusTracker:
         self.messages: List[tuple] = []
 
     def feed(self, line: str) -> None:
+        """exiftool の出力を1行受け取る。進捗行なら前の写真を締めて次の写真に移り、それ以外はその写真のメッセージとして覚える。"""
         m = PATTERN_PROGRESS.match(line)
         if m:
             self.finish()
@@ -196,6 +197,7 @@ class _FileStatusTracker:
         self.current, self.messages = None, []
 
     def _status(self) -> tuple:
+        """今の写真のメッセージから、表示する状態と「問題あり」かを決める。"""
         bodies = [body for _, body, _ in self.messages]
         if any(PATTERN_NOT_SET.match(body) for body in bodies):
             others = [body for body in bodies if not PATTERN_NOT_SET.match(body)]
@@ -328,6 +330,7 @@ TITLE = "GPS位置情報の書き込み"
 
 
 def _print_summary(gpx_count: int, geosync: Optional[str], result: GeotagResult, started: float) -> None:
+    """位置情報書き込みの結果のまとめ（件数・付与できなかった理由・エラー）を表示する。"""
     console.summary_start()
     console.item(f"検出GPXファイル : {gpx_count} 件")
     console.item(f"時計ずれ補正    : {geosync if geosync else 'なし'}")

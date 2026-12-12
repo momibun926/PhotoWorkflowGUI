@@ -73,6 +73,7 @@ class StepReport:
 # 引数
 # ------------------------------------------------------------------
 def build_parser() -> argparse.ArgumentParser:
+    """コマンドラインの引数の解析器を作る（steps と run の2つのサブコマンド）。"""
     parser = argparse.ArgumentParser(
         prog="python -m photoworkflow_gui",
         description="写真整理ワークフローのステップを、画面を開かずに実行する",
@@ -157,6 +158,10 @@ def _print_steps(steps: List[Dict[str, Any]], out: TextIO) -> None:
 # run
 # ------------------------------------------------------------------
 def _open_session(args: argparse.Namespace) -> AppSession:
+    """config.json を読み、--preset / --no-preset に合わせて使う設定を選んだセッションを返す。
+
+    設定ファイルが読めない・保存した設定が無いときは CliError。
+    """
     session = AppSession()
     if not session.load_config(args.config):
         raise CliError(session.config_error or "設定ファイルが読めません。")
@@ -171,6 +176,7 @@ def _open_session(args: argparse.Namespace) -> AppSession:
 
 
 def _targets(name: str) -> List[StepDefinition]:
+    """run のステップ名から、実行するステップの定義の一覧を返す。all はすべて（有効かどうかは実行時に見る）。"""
     if name == "all":
         return list(DEFINITIONS)
     try:
@@ -239,6 +245,7 @@ _STATUS_WORDS = {DONE: "完了", ATTENTION: "完了（要確認あり）", FAILE
 
 
 def _print_reports(reports: Sequence[StepReport], out: TextIO) -> None:
+    """ステップごとの結果を1行ずつ（警告があればその下に）表示する。"""
     print("", file=out)
     for r in reports:
         d = definition(r.key)
@@ -281,6 +288,7 @@ def _utf8_when_piped(stream: TextIO) -> TextIO:
 
 
 def _steps(args: argparse.Namespace, stdout: TextIO) -> int:
+    """steps サブコマンド: ステップと --set で変えられる欄の一覧を、文字か JSON で出す。"""
     config = None
     if args.config is not None:
         session = AppSession()
@@ -297,6 +305,10 @@ def _steps(args: argparse.Namespace, stdout: TextIO) -> int:
 
 
 def _run(args: argparse.Namespace, stdout: TextIO, stderr: TextIO, log_to_file: bool) -> int:
+    """run サブコマンド: ステップを実行し、終了コードを返す。
+
+    --json のときは途中の表示を標準エラー出力へ回し、標準出力には結果の JSON だけを出す。
+    """
     from photoworkflow_gui.core.logging_config import DEFAULT_LOG_FILE, setup_logging
 
     targets = _targets(args.step)

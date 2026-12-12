@@ -228,6 +228,7 @@ class _ConsoleExportProgress:
         self.reading.item(_name(path))
 
     def on_written(self, path: str, ok: bool) -> None:
+        """exiftool が .exif を1つ書き出したとき。最初の1件で「読み込み」の進み具合を閉じ、「書き出し」を始める。"""
         if self.writing is None:
             self._finish(self.reading)
             self.writing = console.Progress(".exif を書き出し", self.total)

@@ -98,6 +98,7 @@ def load_photos(control: TaskControl, directory: str, thumb_size: int, config: A
 
 
 def load_thumbnail(path: str, orientation: int, thumb_size: int, config: Any = None) -> Optional[QImage]:
+    """一覧に出すサムネイルを作る。RAW は埋め込みのプレビュー画像を使い、向きを直して thumb_size に縮める。開けなければ None。"""
     qimg: Optional[QImage] = None
     if manual_gps.is_raw(path, config):
         # RAW は QImage で開けないため、埋め込みのプレビュー画像を使う

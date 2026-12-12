@@ -77,6 +77,7 @@ class GpsScanner:
     """フォルダの写真の位置情報を読む。最初にフォルダ単位でまとめて読み、漏れた写真だけ1枚ずつ読み直す。"""
 
     def __init__(self, directory: Path, config: Any = None) -> None:
+        """directory の写真の位置情報と向きを、exiftool でまとめて読んでおく。"""
         self.directory = Path(directory)
         self.config = config
         self.et = ExifToolClient(config=config)

@@ -104,6 +104,10 @@ class FontCatalog:
 
 @lru_cache(maxsize=16)
 def _scan(dirs: Tuple[Path, ...]) -> Tuple[FontFace, ...]:
+    """フォルダの中のフォントを読み、ファミリー名・太さ・斜体で一覧にする。
+
+    同じファミリー・太さ・斜体のものが複数あれば、先に見つかったもの（フォルダの順・ファイル名の順）を使う。
+    """
     faces: List[FontFace] = []
     seen: Dict[Tuple[str, int, bool], Path] = {}
     for folder in dirs:

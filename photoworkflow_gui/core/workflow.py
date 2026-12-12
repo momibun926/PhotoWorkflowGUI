@@ -206,6 +206,7 @@ def _step_gps_tag(ctx: WorkflowContext) -> bool:
 
 
 def _step_copy(ctx: WorkflowContext) -> bool:
+    """写真整理・コピーのステップ。copy.trash_sources が無ければ、元のファイルをゴミ箱へ移す。"""
     trash = config_value(ctx.config, "copy.trash_sources")
     return copy_and_organize_photos(
         jpeg_files=ctx.jpeg_files,

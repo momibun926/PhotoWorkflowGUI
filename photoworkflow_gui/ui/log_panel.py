@@ -36,6 +36,7 @@ class LogPanel(QFrame):
     """結果と警告・エラーだけを並べるログ欄。「警告・エラーだけ」で絞り込める。"""
 
     def __init__(self, parent: Optional[QWidget] = None) -> None:
+        """見出し・絞り込みのボタン（すべて / 警告・エラーだけ）・ログの欄を作る。"""
         super().__init__(parent)
         self.setObjectName("logPanel")
         # 配色を切り替えたら、今までの行も新しい色で並べ直す
@@ -99,6 +100,7 @@ class DetailLogDialog(QDialog):
     """処理中の表示をすべて並べる詳しいログ（「ログを開く」）。"""
 
     def __init__(self, parent: Optional[QWidget] = None) -> None:
+        """詳しいログのウィンドウを作る。"""
         super().__init__(parent)
         self.setWindowTitle("詳しいログ")
         self.resize(900, 600)

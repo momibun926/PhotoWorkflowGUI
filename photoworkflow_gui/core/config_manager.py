@@ -321,6 +321,7 @@ class ConfigManager(_ConfigFile):
         gps = self.config.get("gps", {})
 
         def _seconds(key: str) -> Optional[int]:
+            """gps のキーの値を0以上の秒数にする。空・不正な値は None（既定値を使う）。"""
             value = gps.get(key)
             if value in (None, ""):
                 return None

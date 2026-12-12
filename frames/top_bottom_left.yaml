@@ -1,5 +1,6 @@
 # フレーム「Top Bottom Left」: 上にカメラ名・レンズ名、左に撮影データ、下に撮影設定と地名・撮影日を載せる見本。
-# 書き方は photoworkflow_gui/core/frame_spec.py の説明を参照。
+# 各設定値の説明は frames/custom_example.yaml（すべてのキーの説明付きの見本）を参照。
+# 長さは、数値（例: 0.02）なら基準の長さ（scale）に対する比率、"80px" のような文字ならピクセル数。
 #
 #   ┌──────────────────────────────────────────┐
 #   │          カメラ名                 レンズ名 │ ← 上の余白
@@ -14,31 +15,41 @@
 #   └──────────────────────────────────────────┘
 #
 # 地名は写真の位置情報（GPS）から調べたおおよその場所。位置情報が無い写真では、地名とアイコンを出さない。
-version: 2
-name: Top Bottom Left
+version: 2  # 書き方の版（いつも 2）
+name: Top Bottom Left  # 画面の選択肢に出す名前
 
+# 比率で書いた長さの基準。display: note などに貼ったとき、縦写真の文字・余白が横写真と同じ大きさに見えるよう調整する
+# （display_box は表示枠の 幅:高さ）。省略すると写真の長辺が基準（long_side）
 scale: {basis: display, display_box: "18:28"}
 
-background: "#FFFFFF"
+background: "#FFFFFF"   # フレーム（余白）の色
 
+# フォント: 名前 → ファミリー名と太さ（100〜900。普通 400、細字 300、太字 700）。fonts/ フォルダのフォントから探す。
+# 名前は下の文字の font: で使う。フレーム付与のカードの「フォント」欄で選ぶと、ファミリーはそのフォントになる
 fonts:
   regular: {family: Sofia Sans, weight: 300}
   bold: {family: Sofia Sans, weight: 400}
 
+# 色: 名前 → "#RRGGBB"。名前は下の文字の color: で使う
 colors:
   main: "#242203"
   sub: "#5A5850"
 
+# 撮影日 {date} の書き方（strftime の書式。"%Y.%m.%d" → 2026.12.24）
 date: {format: "%Y.%m.%d"}
 
+# 撮影地 {location} の調べ方（{prefecture} 都道府県・{city} 市区町村・{country} 国、language: en / ja）
 location:
   enabled: true
   format: "{prefecture}, {city}"
   language: en
   cache_file: location_cache.json
 
+# 写真のまわりの余白。左を広く取って撮影データを縦に並べる
 margins: {top: 0.06, bottom: 0.1, left: 0.13, right: 0.03}
 
+# top / bottom の anchor は start 左 / center / end 右。left / right の anchor は start 上 / center / end 下で、
+# 余白の中の横の位置は align（start 左 / center / end 右）
 blocks:
   # 左上: カメラ名
   - area: top
@@ -75,9 +86,11 @@ blocks:
   - area: bottom
     anchor: end
     spacing: 0.03
+    # 1行目の横に位置のアイコン。when が空（位置情報が無い）なら出さない。scale は1行目の文字の高さに対する大きさ
     beside: {icon: location, when: "{location}", scale: 1.9, gap: 0.012, color: sub}
     items:
       - {text: "{location}", font: regular, size: 0.017, color: sub}
       - {text: "{date}", font: regular, size: 0.017, color: sub}
 
+# 書き出し: 元の写真と同じフォルダの dir の中に、prefix + 元のファイル名 で保存する。quality は JPEG の画質（1〜100）
 output: {dir: processed_photos_top_bottom_left, prefix: Frame_, quality: 100}

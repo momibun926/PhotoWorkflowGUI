@@ -1,5 +1,6 @@
 # フレーム「Standard」: 白いフレームの下に、左からロゴ・撮影データ3行を置く。
-# 書き方は photoworkflow_gui/core/frame_spec.py の説明を参照。
+# 各設定値の説明は frames/custom_example.yaml（すべてのキーの説明付きの見本）を参照。
+# 長さは、数値（例: 0.02）なら基準の長さ（scale）に対する比率、"80px" のような文字ならピクセル数。
 #
 #   ┌──────────────────────────────────────────┐
 #   │ ┌──────────────────────────────────────┐ │
@@ -9,40 +10,42 @@
 #   │        焦点距離  F値  SS  ISO  露出補正   │
 #   │        MODE  WB  Style                   │
 #   └──────────────────────────────────────────┘
-#
-# 長さは、数値（例: 0.02）なら基準の長さ（scale）に対する比率、"80px" のような文字ならピクセル数。
-version: 2
-name: Standard
+version: 2  # 書き方の版（いつも 2）
+name: Standard  # 画面の選択肢に出す名前
 
 # 比率で書いた長さの基準。display: note などに貼ったとき、縦写真の文字・ロゴ・余白が横写真と同じ大きさに見えるよう調整する
 # （display_box は表示枠の 幅:高さ）。long_side にすると写真の長辺が基準
 scale: {basis: display, display_box: "18:28"}
 
-background: "#FFFFFF"
+background: "#FFFFFF"   # フレーム（余白）の色
 
 # フォント: 名前 → ファミリー名と太さ（100〜900。普通 400、細字 300、太字 700）。fonts/ フォルダのフォントから探す
+# 名前（bold / regular）は下の文字の font: で使う。その太さが無ければ、いちばん近い太さを使う
 fonts:
   bold: {family: Rubik, weight: 400}
   regular: {family: Rubik, weight: 300}
 
 # 色: 名前 → 色。文字の color には、ここの名前か "#RRGGBB" を書く
 colors:
-  main: "#1A1A1A"
-  sub: "#777777"
-  accent: "#B08D57"
+  main: "#1A1A1A"     # カメラ名・レンズ名
+  sub: "#777777"      # 撮影データ
+  accent: "#B08D57"   # 予備（今は使っていない）
 
 # 焦点距離 {focal_length_text} の書き方
 focal_length:
   # crop: 35mm より小さいセンサー（Nikon DX など）のときだけ35mm換算を付ける / always / never
   show_equivalent: crop
+  # 換算値を付けるときの書き方。{focal_length}（実際の焦点距離）と {focal_length_35mm}（換算値）を使える
   equivalent_format: "{focal_length}mm ({focal_length_35mm}mm)"
   # このメーカー名を含む写真は、換算値だけを表示する（例: [google] にすると Pixel は「24mm」だけ）
   equivalent_35mm: []
 
-# 写真のまわりの余白。aspect: {ratio: "1:1", portrait: "4:5", fill: center} を書くと、その比率になるよう余白を足す
+# 写真のまわりの余白（上下左右）。下だけ広く取って、ロゴと撮影データを置く。
+# aspect: {ratio: "1:1", portrait: "4:5", fill: center} を書くと、その比率になるよう余白を足す
 margins: {top: 0.01, bottom: 0.14, left: 0.01, right: 0.01}
 
-# どのエリア（top / bottom）のどこ（anchor: start / center / end）に何を置くか
+# どのエリア（top / bottom / left / right）のどこ（anchor: start / center / end）に何を置くか。
+# anchor は写真の端が基準で、top / bottom では start が左、end が右
 blocks:
   # 左下: ロゴ（メーカーで切り替える。logos/ に「メーカー名.png」を置くと入る）
   - area: bottom
@@ -50,27 +53,29 @@ blocks:
     inset: 0.02            # 写真の左端からの距離
     items:
       - logo:
-          dir: logos
-          makers: {nikon: nikon.png, google: google.png}
-          height: 0.0529
+          dir: logos                                       # ロゴの画像を置くフォルダ
+          makers: {nikon: nikon.png, google: google.png}   # EXIF の Make にキーが含まれていれば、そのファイル
+          height: 0.0529                                   # ロゴの高さ（幅は縦横比のまま）
 
   # 撮影データ3行。fit: ink は実際の文字の上端〜下端を、余白の縦の中央に置く
   - area: bottom
     anchor: start
-    inset: 0.10
+    inset: 0.10            # ロゴの右に来るよう、写真の左端から離す
     fit: ink
     spacing: 0.028         # 行の上端から次の行の上端までの距離（行ごとの spacing が優先）
     items:
+      # text の {camera} などは写真ごとの値に置き換わる。size は文字の大きさ、color は colors の名前
       - {text: "{camera}  {lens}", font: bold, size: 0.023, color: main}
       - text: "{focal_length_text}     f/{f_number}     {shutter}s     ISO {iso}     {exposure_bias}EV"
         font: regular
         size: 0.016
         color: sub
-        spacing: 0.030
+        spacing: 0.030     # 1行目の上端からこの行の上端まで（ブロックの spacing より優先）
       - text: "MODE: {exposure_mode}     WB: {white_balance}      Style: {style}"
         font: regular
         size: 0.015
         color: sub
         spacing: 0.022
 
+# 書き出し: 元の写真と同じフォルダの dir の中に、prefix + 元のファイル名 で保存する。quality は JPEG の画質（1〜100）
 output: {dir: processed_photos_standard, prefix: Frame_, quality: 100}

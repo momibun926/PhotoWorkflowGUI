@@ -51,6 +51,7 @@ class AppSession:
     """アプリの状態と操作。画面に依存しない。"""
 
     def __init__(self) -> None:
+        """設定はまだ読まない。load_config を呼んでから使う。"""
         self.config: Optional[ConfigManager] = None
         self.config_error: Optional[str] = None
         self.store: Optional[PresetStore] = None

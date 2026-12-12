@@ -65,6 +65,7 @@ class LogView(QPlainTextEdit):
     """読み取り専用のログ欄。空行は2行以上続けない。"""
 
     def __init__(self, parent: QWidget | None = None) -> None:
+        """読み取り専用で、MAX_LINES 行を超えたら古い行から消す。"""
         super().__init__(parent)
         self.setReadOnly(True)
         self.setMaximumBlockCount(MAX_LINES)
@@ -85,6 +86,7 @@ class LogView(QPlainTextEdit):
             self._show(text)
 
     def _show(self, text: str) -> None:
+        """1行を色付きで足す。空行は続けて出さない。"""
         plain = _ANSI_RE.sub("", text)
         if not plain.strip():
             if self._last_blank:

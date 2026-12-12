@@ -1,5 +1,6 @@
 # フレーム「Right Bottom」: 写真の右と下の余白を広く取り、右へカメラ名・レンズ名と撮影データ、下へ撮影日を載せる見本。
-# 書き方は photoworkflow_gui/core/frame_spec.py の説明を参照。
+# 各設定値の説明は frames/custom_example.yaml（すべてのキーの説明付きの見本）を参照。
+# 長さは、数値（例: 0.02）なら基準の長さ（scale）に対する比率、"80px" のような文字ならピクセル数。
 #
 #   ┌───────────────────────────────┐
 #   │ ┌──────────────────┐            │
@@ -12,23 +13,31 @@
 #   │ └──────────────────┘            │
 #   │ 撮影日                          │ ← 下の余白
 #   └───────────────────────────────┘
-version: 2
-name: Right Bottom
+version: 2  # 書き方の版（いつも 2）
+name: Right Bottom  # 画面の選択肢に出す名前
 
-background: "#FFFFFF"
+# scale を書いていないので、比率で書いた長さは写真の長辺が基準（basis: long_side）
+background: "#FFFFFF"   # フレーム（余白）の色
 
+# フォント: 名前 → ファミリー名と太さ（100〜900。普通 400、細字 300、太字 700）。fonts/ フォルダのフォントから探す。
+# 名前は下の文字の font: で使う。フレーム付与のカードの「フォント」欄で選ぶと、ファミリーはそのフォントになる
 fonts:
   bold: {family: Sofia Sans, weight: 400}
   regular: {family: Sofia Sans, weight: 300}
 
+# 色: 名前 → "#RRGGBB"。名前は下の文字の color: で使う
 colors:
   main: "#1A1A1A"
   sub: "#666666"
 
+# 撮影日 {date} の書き方（strftime の書式。"%Y.%m.%d" → 2026.12.24）
 date: {format: "%Y.%m.%d"}
 
+# 写真のまわりの余白。右を広く取って文字を置く
 margins: {top: 0.03, bottom: 0.08, left: 0.03, right: 0.22}
 
+# left / right の余白では、anchor は写真の辺に沿った縦の位置（start 上 / center / end 下）、
+# align は余白の中の横の位置（start 左 / center / end 右）
 blocks:
   # 右上: カメラ名とレンズ名（写真の上端にそろえる）
   - area: right
@@ -57,4 +66,5 @@ blocks:
     items:
       - {text: "{date}", font: regular, size: 0.016, color: sub}
 
+# 書き出し: 元の写真と同じフォルダの dir の中に、prefix + 元のファイル名 で保存する。quality は JPEG の画質（1〜100）
 output: {dir: processed_photos_right_bottom, prefix: Frame_, quality: 100}

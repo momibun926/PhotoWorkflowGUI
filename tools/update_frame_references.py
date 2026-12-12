@@ -22,6 +22,7 @@ from frame_references import CASES, EXPECTED_DIR, compare, expected_path, render
 
 
 def main() -> int:
+    """見本の画像を作り直す（--check なら比べるだけ、--missing なら無いものだけ作る）。違いがあれば 1 を返す。"""
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--check", action="store_true", help="作り直さずに、見本と違うものだけ表示する")
     parser.add_argument("--missing", action="store_true", help="見本がまだ無いものだけ作る（フレームを足したとき）")

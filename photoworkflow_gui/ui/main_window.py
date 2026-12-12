@@ -60,6 +60,7 @@ class MainWindow(QMainWindow):
 
     def __init__(self, config_path: Optional[Path] = None, parent: Optional[QWidget] = None,
                  load_config: bool = True) -> None:
+        """config_path: 読む config.json（省略するとアプリのフォルダから探す）、load_config: False ならまだ読まない（テスト用）。"""
         super().__init__(parent)
         self.setWindowTitle(f"写真整理ワークフロー {__version__}")
         self.resize(1280, 960)
@@ -146,6 +147,7 @@ class MainWindow(QMainWindow):
     # 上部
     # ------------------------------------------------------------------
     def _build_header(self) -> QWidget:
+        """画面上部の帯（アプリ名・設定の選択・保存ボタン・フォルダの流れ）を作る。"""
         header = QWidget()
         header.setObjectName("header")
         box = QHBoxLayout(header)
@@ -183,6 +185,7 @@ class MainWindow(QMainWindow):
         return header
 
     def _build_menu(self) -> None:
+        """メニュー（ファイル・表示）を作る。"""
         file_menu = self.menuBar().addMenu("ファイル(&F)")
         self.open_config_action = QAction("設定ファイルを開く(&O)...", self)
         self.open_config_action.setShortcut(QKeySequence.StandardKey.Open)
@@ -432,6 +435,7 @@ class MainWindow(QMainWindow):
     # まとめ欄（実行しなくても数えられるもの）
     # ------------------------------------------------------------------
     def refresh_summaries(self) -> None:
+        """カードの状態の欄（GPX の件数・最新のファイルなど）を、今の欄の値で更新する。位置情報の数え直しも始める。"""
         if self.config is None:
             return
         card = self.cards["gpx_import"]
@@ -473,6 +477,7 @@ class MainWindow(QMainWindow):
 
     @Slot(object)
     def _apply_gps_summary(self, s: GpsSummary) -> None:
+        """位置情報の数え直しの結果を、位置情報書き込み・手動GPS情報付与のカードに出す。"""
         card2 = self.cards["gps_tag"]
         card2.set_kv("targets", count(s.total))
         card2.set_kv("with", count(s.with_gps))
@@ -510,6 +515,7 @@ class MainWindow(QMainWindow):
         return self.runner.start(ctx, card.step)
 
     def open_map(self, ctx) -> bool:
+        """手動GPS情報付与: 取り込み元のフォルダで地図のウィンドウを開く。"""
         from photoworkflow_gui.ui.manual_gps.window import MapWindow
 
         if self.map_window is None:
@@ -521,6 +527,7 @@ class MainWindow(QMainWindow):
 
     @Slot(int, int)
     def _on_gps_written(self, success: int, total: int) -> None:
+        """地図のウィンドウで位置情報を書き込んだとき。カードの状態とログを更新し、位置情報を数え直す。"""
         written = self.session.record_manual_gps(ManualGpsResult(written=success, failed=total - success))
         card = self.cards["manual_gps"]
         card.set_kv("tagged", count(written))
@@ -564,6 +571,7 @@ class MainWindow(QMainWindow):
 
     @Slot(object, bool)
     def _on_step_finished(self, step: StepInfo, ok: bool) -> None:
+        """ステップが終わったとき。結果を記録し、カードの状態・ログ・状態の欄を更新する。"""
         self._running_key = None
         card = self.cards[step.key]
         result = self._last_result
@@ -596,6 +604,7 @@ class MainWindow(QMainWindow):
         self._update_controls()
 
     def _update_controls(self) -> None:
+        """実行中かどうか・設定があるかどうかに合わせて、ボタンやメニューを使える・使えないにする。"""
         running = self.runner.is_running()
         self.open_config_action.setEnabled(not running)
         self.reload_action.setEnabled(not running)
@@ -623,6 +632,7 @@ class MainWindow(QMainWindow):
         self.open_exif_folder_button.setEnabled(bool(exif_dir and exif_dir.parent.is_dir()))
 
     def closeEvent(self, event: QCloseEvent) -> None:  # noqa: N802
+        """閉じる前に、実行中の処理・位置情報の数え直し・地図のウィンドウを止める。"""
         if self.runner.is_running():
             answer = QMessageBox.question(
                 self, "実行中です", "処理の途中です。終わるまで待ってから閉じます。よろしいですか？")

@@ -44,6 +44,9 @@ class ReverseGeocoder:
 
     def __init__(self, cache_file: Optional[Path] = None, language: str = "en",
                  fmt: str = DEFAULT_FORMAT, zoom: int = DEFAULT_ZOOM, enabled: bool = True) -> None:
+        """cache_file: 調べた地名を覚えておくファイル（None なら覚えない）、language: 地名の言語、
+        fmt: 地名の書き方、zoom: 地名の細かさ、enabled: False なら問い合わせない。
+        """
         self.cache_file = Path(cache_file) if cache_file else None
         self.language = language or "en"
         self.fmt = fmt or DEFAULT_FORMAT
@@ -57,6 +60,7 @@ class ReverseGeocoder:
 
     # ---- キャッシュ ----
     def _load_cache(self) -> Dict[str, Dict[str, str]]:
+        """地名のキャッシュを読む。無い・壊れているときは空から始める。"""
         if not self.cache_file or not self.cache_file.is_file():
             return {}
         try:
@@ -67,6 +71,7 @@ class ReverseGeocoder:
             return {}
 
     def _save_cache(self) -> None:
+        """地名のキャッシュを保存する。保存できなくても処理は続ける。"""
         if not self.cache_file:
             return
         try:
@@ -106,6 +111,10 @@ class ReverseGeocoder:
             return parts
 
     def _request(self, lat: float, lon: float) -> Optional[Dict[str, Any]]:
+        """OpenStreetMap（Nominatim）に緯度経度の地名を問い合わせる。
+
+        利用規約に合わせて、問い合わせの間隔を MIN_INTERVAL 秒以上空ける。失敗したら、その後は問い合わせない。
+        """
         wait = MIN_INTERVAL - (time.monotonic() - self._last_request)
         if wait > 0:
             time.sleep(wait)
@@ -162,6 +171,7 @@ def parse_nominatim(data: Dict[str, Any]) -> Dict[str, str]:
 def format_place(fmt: str, parts: Dict[str, str]) -> str:
     """"{prefecture}, {city}" のような書式に当てはめる。空の項目の前後の区切り（", "）は取り除く。"""
     class _Blank(dict):
+        """無いキーを空の文字にする辞書（書き方の {city} などが無い場所でもエラーにしない）。"""
         def __missing__(self, key):
             return ""
 

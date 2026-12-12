@@ -52,6 +52,7 @@ class TaskControl:
 
 
 class _Worker(QObject):
+    """別スレッドで func を動かす係。結果・エラー・進み具合をシグナルで画面のスレッドへ渡す。"""
     done = Signal(object)
     failed = Signal(str)
     progress = Signal(object)
@@ -66,6 +67,7 @@ class _Worker(QObject):
 
     @Slot()
     def run(self) -> None:
+        """func を実行する（別スレッドで呼ばれる）。sink があれば、その間の表示を画面へ流す。"""
         if self.sink is not None:
             console.set_sink(self.sink)
         try:
@@ -96,6 +98,9 @@ class BackgroundTask(QObject):
 
     def __init__(self, func: Callable[..., Any], parent: Optional[QObject] = None, *,
                  controlled: bool = False, sink: Any = None) -> None:
+        """func: 別スレッドで動かす処理。controlled なら止めるための control を引数に渡す。
+        sink: 処理中の表示（console）を受け取る先。
+        """
         super().__init__(parent)
         self._thread = QThread(self)
         self._worker = _Worker(func, controlled, sink)

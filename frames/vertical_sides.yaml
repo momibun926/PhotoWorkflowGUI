@@ -1,7 +1,8 @@
 # フレーム「Vertical Sides」: 写真の左右の余白に、写真の辺に沿って縦向きに文字を置く見本。
 # 左はカメラ名とレンズ名（下から上へ読む）、右は撮影データと撮影日（上から下へ読む）。
 # 左右の余白は auto なので、文字の行がちょうど入る幅になる。
-# 書き方は photoworkflow_gui/core/frame_spec.py の説明を参照。
+# 各設定値の説明は frames/custom_example.yaml（すべてのキーの説明付きの見本）を参照。
+# 長さは、数値（例: 0.02）なら基準の長さ（scale）に対する比率、"80px" のような文字ならピクセル数。
 #
 #   +---+--------------------+---+
 #   | ^ |                    | | |
@@ -9,23 +10,31 @@
 #   | | |        写真        | v |  右: 撮影データ・撮影日（上から下へ）
 #   | | |                    |   |
 #   +---+--------------------+---+
-version: 2
-name: Vertical Sides
+version: 2  # 書き方の版（いつも 2）
+name: Vertical Sides  # 画面の選択肢に出す名前
 
-background: "#FFFFFF"
+# scale を書いていないので、比率で書いた長さは写真の長辺が基準（basis: long_side）
+background: "#FFFFFF"   # フレーム（余白）の色
 
+# フォント: 名前 → ファミリー名と太さ（100〜900。普通 400、細字 300、太字 700）。fonts/ フォルダのフォントから探す。
+# 名前は下の文字の font: で使う。フレーム付与のカードの「フォント」欄で選ぶと、ファミリーはそのフォントになる
 fonts:
   bold: {family: Sofia Sans, weight: 400}
   regular: {family: Sofia Sans, weight: 300}
 
+# 色: 名前 → "#RRGGBB"。名前は下の文字の color: で使う
 colors:
   main: "#1A1A1A"
   sub: "#666666"
 
+# 撮影日 {date} の書き方（strftime の書式。"%Y.%m.%d" → 2026.12.24）
 date: {format: "%Y.%m.%d"}
 
+# 写真のまわりの余白。auto の辺は置いた文字がちょうど入る幅になり、文字の外側に padding の距離を空ける
 margins: {top: 0.03, bottom: 0.03, left: auto, right: auto, padding: 0.025}
 
+# rotate: 90 は左へ回して下から上へ読む、270 は右へ回して上から下へ読む（left / right の余白だけ）。
+# 回した後の大きさで、anchor（start 上 / center / end 下）と align（余白の中の横の位置）に置く
 blocks:
   # 左: カメラ名とレンズ名。左へ回して、写真の下端から上へ読む
   - area: left
@@ -44,4 +53,5 @@ blocks:
       - {text: "{focal_length_text}   f{f_number}   {shutter}   ISO {iso}   {exposure_bias}EV   {date}", font: regular,
          size: 0.015, color: sub}
 
+# 書き出し: 元の写真と同じフォルダの dir の中に、prefix + 元のファイル名 で保存する。quality は JPEG の画質（1〜100）
 output: {dir: processed_photos_vertical_sides, prefix: Frame_, quality: 100}

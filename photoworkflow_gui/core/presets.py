@@ -53,6 +53,17 @@ class PresetError(Exception):
 
 @dataclass
 class Preset:
+    """保存した設定1つ（presets/ の JSON 1ファイル）。
+
+    Attributes:
+        name: 設定の名前（画面の選択肢に出す）
+        memo: メモ
+        saved_at: 保存した日時（ISO 8601）
+        startup: 起動時に使う設定か
+        include: 保存する欄の種類（CATEGORIES のうち選んだもの）
+        values: 欄の値（グループ → キー → 値）
+        path: 読み込んだ・保存したファイル
+    """
     name: str
     memo: str = ""
     saved_at: str = ""
@@ -67,6 +78,7 @@ class Preset:
 
     @classmethod
     def from_json(cls, data: Any, path: Optional[Path] = None) -> "Preset":
+        """JSON を読んだ辞書から作る。name が無い・values が辞書でないときは PresetError。知らない include は捨てる。"""
         if not isinstance(data, dict) or not str(data.get("name", "")).strip():
             raise PresetError(f"設定ファイルの形式が正しくありません: {path}")
         values = data.get("values") or {}
@@ -151,6 +163,7 @@ class PresetStore:
             logger.info("設定を削除: %s", name)
 
     def rename(self, old: str, new: str) -> Preset:
+        """設定の名前を変える。ファイル名も新しい名前に合わせて付け直す。"""
         new = new.strip()
         if not new:
             raise PresetError("設定の名前を入れてください。")
@@ -169,6 +182,7 @@ class PresetStore:
         return preset
 
     def duplicate(self, name: str) -> Preset:
+        """設定を「〇〇 のコピー」（あれば「〇〇 のコピー 2」…）という名前で複製する。起動時に使う印は写さない。"""
         preset = self.find(name)
         if preset is None:
             raise PresetError(f"「{name}」が見つかりません。")
@@ -198,6 +212,7 @@ class PresetStore:
 
     # --- 内部 ---
     def _new_path(self, name: str) -> Path:
+        """設定の名前から、保存するファイルのパスを決める。別の設定が使っているファイル名なら _2, _3 … を付ける。"""
         stem = _file_stem(name)
         path = self.folder / f"{stem}.json"
         n = 2

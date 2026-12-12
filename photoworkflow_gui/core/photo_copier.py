@@ -39,6 +39,7 @@ UNKNOWN_DATE_DIR = "unknown"
 
 @dataclass
 class CopyResult:
+    """写真1種類（JPEG か RAW）のコピーの結果。"""
     copied: List[Path] = field(default_factory=list)        # コピー先すべてへのコピーに成功したファイル
     failed: List[Path] = field(default_factory=list)        # コピーに失敗したファイル（取り込み元に残す）
     unknown_date: List[Path] = field(default_factory=list)  # 撮影日が分からず unknown へ入れた RAW
