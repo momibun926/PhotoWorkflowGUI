@@ -145,6 +145,59 @@ output: {dir: processed_photos_my_frame, prefix: Frame_, quality: 100}
 - `auto` ではない余白から文字やロゴがはみ出すときは、フレーム付与のログに、写真のファイル名と何番目のブロックかを添えて警告を出します。プレビューでも、画像の下のひとことで知らせます。左右の余白は細いので、はみ出すときは余白を広げるか `auto` にしてください。
 - `fit: ink` にすると、行の高さではなく実際の文字の上端〜下端で縦の中央を決めます。`valign: start` と `offset` で、余白の上端からの位置を決めることもできます。
 
+### フレームをアレンジする（Top Bottom の例）
+
+フレームの見た目は、YAML を書き換えるだけで自分好みに変えられます。プログラムを変える必要はなく、`key: value` の形とインデント（字下げ）がわかれば十分です。同梱の Top Bottom（`frames/top_bottom.yaml`）も、次のように書き換えて今の形にしました。
+
+| 変えたいこと | 書き換えたところ |
+|---|---|
+| 上の余白を狭くする | `margins` の `top: 0.065` → `top: 0.038` |
+| カメラ名とレンズ名を左上に1行でまとめる | 右上（`anchor: end`）のブロックを消し、左上の `text` を `"{camera}     {lens}"` にする |
+| 1行目だけ太く、ほかは細くする | `fonts` に `bold: {family: Sofia Sans, weight: 900}` を足して1行目の `font: bold` にし、`regular` の `weight` を 300 → 100 にする |
+| 文字を少し小さくする | `size: 0.024` / `0.02` → `0.02` / `0.018` |
+
+変更前（上の余白の部分）:
+
+```yaml
+fonts:
+  regular: {family: Sofia Sans, weight: 300}
+margins: {top: 0.065, bottom: 0.13, left: 0.04, right: 0.04}
+blocks:
+  - area: top          # 左上: カメラ名
+    anchor: start
+    inset: 0.006
+    items:
+      - {text: "{camera}", font: regular, size: 0.024, color: main}
+  - area: top          # 右上: レンズ名
+    anchor: end
+    inset: 0.006
+    items:
+      - {text: "{lens}", font: regular, size: 0.024, color: main}
+```
+
+変更後:
+
+```yaml
+fonts:
+  bold: {family: Sofia Sans, weight: 900}
+  regular: {family: Sofia Sans, weight: 100}
+margins: {top: 0.038, bottom: 0.13, left: 0.04, right: 0.04}
+blocks:
+  - area: top          # 左上: カメラ名 レンズ名
+    anchor: start
+    inset: 0.006
+    items:
+      - {text: "{camera}     {lens}", font: bold, size: 0.02, color: main}
+```
+
+自分のフレームを作るときの進め方:
+
+1. `frames/` の見本（近い見た目のもの）をコピーして、ファイル名・`name`・`output.dir` を変える
+2. フレーム付与のカードの「プレビュー」を開き、YAML を書き換えては見た目を確かめる
+3. 文字の中身は `text` の `{camera}`・`{date}`・`{location}` などで、位置は `area`・`anchor`・`inset`、大きさは `size`、余白は `margins`、色は `colors`、フォントは `fonts` で変える（全キーの説明は `frames/custom_example.yaml`）
+
+書き間違えたときは、どのキーが違うかをエラーで知らせるので、少しずつ変えて試せます。
+
 ## コマンドラインで実行する
 
 `run` か `steps` で始めると、画面を開かずにステップを実行できます（タスクスケジューラなどから使うとき）。画面と同じ `config.json` と保存した設定を使い、`config.json` は書き換えません。
