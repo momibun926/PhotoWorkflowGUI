@@ -12,6 +12,7 @@
 import argparse
 import json
 import os
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -130,7 +131,7 @@ def main() -> None:
     run_cli(app, env, "frame", external_tools__flame_config="standard.yaml")
     framed = list((photos / "to_note").glob("processed_photos*/*.jpg"))
     assert len(framed) == 6, framed
-    framed[0].replace(args.screens / "2_frame.jpg")
+    shutil.copyfile(framed[0], args.screens / "2_frame.jpg")
     assert "並列処理" not in log.read_text(encoding="utf-8"), "並列処理が使えず、1枚ずつの処理になりました"
 
     print("3. 地図")
