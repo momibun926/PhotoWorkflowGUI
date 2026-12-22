@@ -51,6 +51,12 @@ def clean_env(work: Path) -> dict:
     return env
 
 
+def find_windows(pid: int) -> list:
+    """アプリのウィンドウ。メイン画面を親に持つウィンドウは、その子として見つかることがあるので両方を探す。"""
+    tops = Desktop(backend="uia").windows(process=pid)
+    return tops + [c for w in tops for c in w.children(control_type="Window")]
+
+
 def make_photos(folder: Path, exiftool: Path, count: int) -> None:
     folder.mkdir(parents=True)
     for i in range(count):
@@ -58,6 +64,14 @@ def make_photos(folder: Path, exiftool: Path, count: int) -> None:
     subprocess.run([str(exiftool), "-q", "-overwrite_original", "-Make=NIKON CORPORATION", "-Model=NIKON Z 6_3",
                     "-DateTimeOriginal=2026:12:01 10:20:30", "-FNumber=4", "-ISO=200", "-ExposureTime=1/250",
                     "-FocalLength=35", str(folder)], check=True)
+
+
+def show_texts(window) -> str:
+    """ウィンドウに出ている文字をログに出す（画像を開かなくても様子が分かるように）。"""
+    texts = [t for t in (c.window_text().strip() for c in window.descendants()) if t]
+    text = " | ".join(dict.fromkeys(texts))
+    print(f"[画面の文字] {text}")
+    return text
 
 
 def run_cli(app: Path, env: dict, step: str, **sets: str) -> dict:
@@ -78,8 +92,9 @@ def main() -> None:
     args = parser.parse_args()
     args.screens.mkdir(parents=True, exist_ok=True)
 
-    # 空白と日本語が入ったフォルダでも動くか、あわせて確かめる
-    work = Path(tempfile.mkdtemp()) / "試す フォルダ"
+    # 空白が入ったフォルダでも動くか、あわせて確かめる。日本語のフォルダはここでは確かめられない
+    # （ExifTool の exe は Windows の言語設定の文字コードでパスを読むため、英語の Windows である GitHub Actions では開けない）
+    work = Path(tempfile.mkdtemp()) / "test folder"
     with zipfile.ZipFile(args.zip) as z:
         z.extractall(work)
     app = work / "PhotoWorkflow"
@@ -89,13 +104,15 @@ def main() -> None:
 
     def start_gui():
         process = subprocess.Popen([str(app / "PhotoWorkflow.exe")], env=env)
-        window = wait_for(lambda: next((w for w in Desktop(backend="uia").windows(process=process.pid)
+        window = wait_for(lambda: next((w for w in find_windows(process.pid)
                                         if "写真整理ワークフロー" in w.window_text()), None), "メイン画面")
         time.sleep(3)
         return process, window
 
     print("1. はじめての起動")
-    process, _ = start_gui()
+    process, window = start_gui()
+    first = show_texts(window)
+    assert "位置情報ファイル取り込み" in first, "カードが出ていません"
     ImageGrab.grab().save(args.screens / "1_first_run.png")
     process.kill()
     process.wait()
@@ -103,7 +120,7 @@ def main() -> None:
     print(json.dumps(config["directories"], ensure_ascii=False))
 
     print("2. コマンドライン")
-    photos = work / "写真"
+    photos = work / "my photos"
     exiftool = app / "exiftool" / "exiftool.exe"
     make_photos(photos / "to_note", exiftool, 6)
     make_photos(photos / "from_camera", exiftool, 3)
@@ -121,10 +138,14 @@ def main() -> None:
     button = wait_for(lambda: next((b for b in window.descendants(control_type="Button")
                                     if b.window_text() == "地図で開く"), None), "「地図で開く」ボタン")
     button.invoke()
-    wait_for(lambda: any("手動GPS情報付与" in w.window_text() and str(photos) in w.window_text()
-                         for w in Desktop(backend="uia").windows(process=process.pid)), "地図のウィンドウ")
+    map_window = wait_for(lambda: next((w for w in find_windows(process.pid)
+                                        if "手動GPS情報付与" in w.window_text() and str(photos) in w.window_text()), None),
+                          "地図のウィンドウ")
     time.sleep(12)  # 地図の読み込み
-    ImageGrab.grab().save(args.screens / "3_map.png")
+    show_texts(map_window)
+    screen = ImageGrab.grab()
+    screen.save(args.screens / "3_map.png")
+    print("地図の画面の色の数:", len(screen.convert("RGB").getcolors(maxcolors=1 << 24)))
     tasks = subprocess.run(["tasklist", "/fi", "imagename eq QtWebEngineProcess.exe"], capture_output=True, text=True)
     assert "QtWebEngineProcess.exe" in tasks.stdout, "地図の表示（QtWebEngine）が動いていません"
     process.kill()
