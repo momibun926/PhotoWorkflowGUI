@@ -80,7 +80,7 @@ blocks:
     inset: 0.006
     spacing: 0.034       # 行の上端から次の行の上端までの距離
     items:
-      - {text: "{focal_length_text}   f{f_number}   {shutter}   ISO {iso}   {exposure_bias}EV", font: regular,
+      - {text: "{focal_length_text}   f{f_number}   {shutter}   ISO {iso}   {exposure_bias_text}", font: regular,
          size: 0.018, color: sub}
       - {text: "MODE: {exposure_mode}   WB: {white_balance} {color_temperature}   Style: {style}", font: regular,
          size: 0.018, color: sub}

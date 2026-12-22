@@ -73,7 +73,7 @@ def render_preview(yaml_path: Path, photo: Optional[Path], config: Any = None) -
             note = "撮影データを読めなかったので、仮の撮影データで表示しています。"
         else:
             # {location} を使うフレームなら、位置情報から地名を調べる（使わないフレームでは何もしない）
-            meta = processor.with_location(meta)
+            meta = processor.with_location(processor.with_exposure_total(photo, meta))
     img.thumbnail((PREVIEW_LONG_SIDE, PREVIEW_LONG_SIDE))
     image, warnings = processor.compose_checked(img, meta, photo.name if photo else "sample")
     # 余白からはみ出したブロックがあれば、ひとことに添える

@@ -64,7 +64,7 @@ blocks:
       - {text: "f{f_number}", font: regular, size: 0.015, color: main}
       - {text: "{shutter}", font: regular, size: 0.015, color: main}
       - {text: "ISO {iso}", font: regular, size: 0.015, color: main}
-      - {text: "{exposure_bias}EV", font: regular, size: 0.015, color: main}
+      - {text: "{exposure_bias_text}", font: regular, size: 0.015, color: main}
 
 # 書き出し: 元の写真と同じフォルダの dir の中に、prefix + 元のファイル名 で保存する。quality は JPEG の画質（1〜100）
 output: {dir: processed_photos_left_right, prefix: Frame_, quality: 100}

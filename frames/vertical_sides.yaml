@@ -50,7 +50,7 @@ blocks:
     rotate: 270
     anchor: start
     items:
-      - {text: "{focal_length_text}   f{f_number}   {shutter}   ISO {iso}   {exposure_bias}EV   {date}", font: regular,
+      - {text: "{focal_length_text}   f{f_number}   {shutter}   ISO {iso}   {exposure_bias_text}   {date}", font: regular,
          size: 0.015, color: sub}
 
 # 書き出し: 元の写真と同じフォルダの dir の中に、prefix + 元のファイル名 で保存する。quality は JPEG の画質（1〜100）

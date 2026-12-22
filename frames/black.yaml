@@ -38,7 +38,7 @@ blocks:
     spacing: 0.024        # 2行目の上端までの距離（写真が小さくても2行目が余白に収まるよう、比率で書く）
     items:
       - {text: "{camera}   {lens}", font: bold, size: 0.022, color: main}
-      - text: "{focal_length_text}  |  f{f_number}  {shutter}  ISO {iso}  |  {exposure_bias}EV  |  {exposure_mode}  |  {style}  |  {white_balance} {color_temperature}"
+      - text: "{focal_length_text}  |  f{f_number}  {shutter}  ISO {iso}  |  {exposure_bias_text}  |  {exposure_mode}  |  {style}  |  {white_balance} {color_temperature}"
         font: regular
         size: 0.015
         color: sub

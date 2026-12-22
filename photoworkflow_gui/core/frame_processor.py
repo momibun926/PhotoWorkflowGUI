@@ -27,12 +27,13 @@ if __package__ in (None, ""):
 from . import console, constants
 from .config_manager import APP_DIR, resolve_relative_path
 from .events import FrameResult
-from .exif_utils import ExifReader, PhotoMetadata
+from .exif_utils import ExifConverter, ExifReader, PhotoMetadata
 from .exiftool_client import path_key
 from .font_catalog import FONT_DIR_NAME, FontCatalog, load_font
 from .frame_layout import FrameLayout, FrameLayouter, Part, PlacedIcon, PlacedLogo, PlacedRotated, PlacedText
 from .frame_spec import FrameSpec, FrameSpecError, LogoItem, load_frame_spec
 from .logging_config import ON_SCREEN, setup_logging
+from .nx_studio import ExposureGainFinder, is_exported_by_nx_studio
 from .reverse_geocoder import ReverseGeocoder
 
 logger = logging.getLogger(__name__)
@@ -89,6 +90,8 @@ class ImageProcessor:
         self.last_skipped = 0
         # 地名（{location}）を求める逆ジオコーダー。テンプレートで {location} を使うときだけ作る
         self._geocoder: Optional[ReverseGeocoder] = None
+        # NX Studio の現像での露出補正を探すもの。対象の写真があるときだけ作る
+        self._gain_finder: Optional[ExposureGainFinder] = None
         logger.info("ImageProcessor 初期化完了: config=%s", config_path)
 
     @property
@@ -234,6 +237,12 @@ class ImageProcessor:
         return cfg.equivalent_format.format_map(
             _SafeDict(focal_length=meta.focal_length, focal_length_35mm=meta.focal_length_35mm))
 
+    @staticmethod
+    def _exposure_bias_text(meta: PhotoMetadata) -> str:
+        """{exposure_bias_text}: 単位付きの露出補正。現像で補正した写真は、右に合計を付ける（"+0.3EV (+1.3EV)"）。"""
+        text = f"{meta.exposure_bias}EV"
+        return f"{text} ({meta.exposure_total}EV)" if meta.exposure_total else text
+
     def _date_text(self, meta: PhotoMetadata) -> str:
         """{date}: 撮影日。書き方は date.format。撮影日が無ければ ""。"""
         raw = (meta.date_taken or "").strip()
@@ -253,6 +262,7 @@ class ImageProcessor:
         """テンプレートの {camera} などに入れる値。"""
         values = _SafeDict(asdict(meta))
         values["focal_length_text"] = self._focal_length_text(meta)
+        values["exposure_bias_text"] = self._exposure_bias_text(meta)
         values["date"] = self._date_text(meta)
         # focal_length.equivalent_35mm に書いたメーカー（スマホなど）は、{focal_length} を35mm換算にする
         if meta.focal_length_35mm and self._use_35mm_focal_length(meta.make):
@@ -284,6 +294,20 @@ class ImageProcessor:
             logger.warning("地名を求められませんでした: %s", e)
             return meta
         return replace(meta, location=place) if place else meta
+
+    def with_exposure_total(self, path: Path, meta: PhotoMetadata) -> PhotoMetadata:
+        """NX Studio で露出補正をかけて書き出した写真なら、撮影時の補正との合計を入れたものを返す。それ以外はそのまま。"""
+        if not self.spec.uses("exposure_bias_text") and not self.spec.uses("exposure_total"):
+            return meta
+        base_dir = self.app_config.get("directories.base") if self.app_config is not None else None
+        if not base_dir or not is_exported_by_nx_studio(meta.software):
+            return meta
+        if self._gain_finder is None:
+            self._gain_finder = ExposureGainFinder(Path(base_dir), self.app_config.get_file_extensions()["raw"])
+        gain = self._gain_finder.gain(path, meta.date_taken)
+        if not gain:
+            return meta
+        return replace(meta, exposure_total=ExifConverter.to_exposure_bias(float(meta.exposure_bias) + gain))
 
     # ------------------------------------------------------------------
     # 描画・保存
@@ -436,7 +460,7 @@ class ImageProcessor:
                 logger.warning("メタデータが取得できません: %s", file_path.name, extra=ON_SCREEN)
                 events.no_metadata(file_path)
                 continue
-            jobs.append((file_path, meta))
+            jobs.append((file_path, self.with_exposure_total(file_path, meta)))
 
         if jobs and self.geocoder is not None:
             # 地名はネットワークに問い合わせるため（1秒に1回まで）、並列処理の前にまとめて求める

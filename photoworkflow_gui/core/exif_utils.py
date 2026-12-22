@@ -48,6 +48,8 @@ class PhotoMetadata:
     date_taken: str = ""     # 撮影日時（EXIF の DateTimeOriginal そのまま。例: "2026:12:24 10:15:30"）。無ければ ""
     gps_latitude: Optional[float] = None   # 緯度（10進数、南緯はマイナス）。位置情報が無ければ None
     gps_longitude: Optional[float] = None  # 経度（10進数、西経はマイナス）。位置情報が無ければ None
+    software: str = ""       # EXIF の Software そのまま（例: "NX Studio 1.10 W"）。書き出したソフトの判断に使う
+    exposure_total: str = "" # 撮影時の露出補正 + NX Studio の現像での補正（例: "+1.3"）。フレーム付与で入れる。補正が無ければ ""
     location: str = ""       # おおよその地名（例: "Chiba, Choshi"）。フレーム付与で緯度経度から求めて入れる
 
 
@@ -97,6 +99,12 @@ class ExifConverter:
         except (ValueError, TypeError) as e:
             logger.warning("シャッタースピード変換失敗: %s, 元値: %s", e, exposure_time)
             return str(exposure_time)
+
+    @staticmethod
+    def to_exposure_bias(value: Any) -> str:
+        """露出補正値を文字列に（0 は符号なしで "0.0"、それ以外は符号付き小数点1桁。例: "+0.3", "-1.0"）。"""
+        text = f"{float(value):+.1f}"
+        return "0.0" if text in ("+0.0", "-0.0") else text
 
     @staticmethod
     def to_exposure_mode(code: Any) -> str:
@@ -306,10 +314,6 @@ class ExifReader:
             result: ExifToolから返された1ファイル分のメタデータ辞書
             camera_rules: カメラ名補正ルール（Noneならconstants.pyのデフォルトを使用）
         """
-        # 露出補正値：0の場合は符号なしで"0.0"、それ以外は符号付き小数点1桁（例: "+0.3", "-1.0"）
-        bias_val = float(result.get("EXIF:ExposureCompensation", 0))
-        bias_str = f"{bias_val:+.1f}" if bias_val != 0 else "0.0"
-
         # ホワイトバランスはメーカーノート（Nikon の "NATURAL AUTO" など）優先、なければ標準EXIFタグ
         # （0=Auto / 1=Manual。以前は 0 を「値なし」と扱い、Pixel などで "-" になっていた）
         maker_wb = result.get("MakerNotes:WhiteBalance")
@@ -334,7 +338,8 @@ class ExifReader:
 
         picture_control = str(result.get("MakerNotes:PictureControlName") or "-").strip() or "-"
         scene = ExifConverter.to_scene(result.get("EXIF:SceneCaptureType"))
-        processing = ExifConverter.to_processing(result.get("EXIF:Software") or result.get("IFD0:Software"))
+        software = str(result.get("EXIF:Software") or result.get("IFD0:Software") or "").strip()
+        processing = ExifConverter.to_processing(software)
 
         return PhotoMetadata(
             camera=ExifConverter.format_camera_name(result.get("EXIF:Model"), camera_rules),
@@ -347,13 +352,14 @@ class ExifReader:
             iso=str(result.get("EXIF:ISO", "-")),
             f_number=str(result.get("EXIF:FNumber", "-")),
             shutter=ExifConverter.to_shutter_speed(result.get("EXIF:ExposureTime")),
-            exposure_bias=bias_str,
+            exposure_bias=ExifConverter.to_exposure_bias(result.get("EXIF:ExposureCompensation", 0)),
             exposure_mode=ExifConverter.to_exposure_mode(result.get("EXIF:ExposureProgram")),
             picture_control=picture_control,
             white_balance=str(wb_val),
             color_temperature=ct_str,
             scene=scene,
             processing=processing,
+            software=software,
             style=ExifConverter.to_style(picture_control, scene, processing),
             make=str(result.get("EXIF:Make") or result.get("IFD0:Make") or "").strip(),
             date_taken=str(result.get("EXIF:DateTimeOriginal") or result.get("EXIF:CreateDate")

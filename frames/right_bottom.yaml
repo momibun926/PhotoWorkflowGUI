@@ -58,7 +58,7 @@ blocks:
     items:
       - {text: "{focal_length_text}", font: regular, size: 0.016, color: sub}
       - {text: "f{f_number}   {shutter}", font: regular, size: 0.016, color: sub}
-      - {text: "ISO {iso}   {exposure_bias}EV", font: regular, size: 0.016, color: sub}
+      - {text: "ISO {iso}   {exposure_bias_text}", font: regular, size: 0.016, color: sub}
 
   # 左下: 撮影日
   - area: bottom

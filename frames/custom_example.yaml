@@ -168,6 +168,8 @@ margins:
 #   {shutter}            シャッタースピード（例: 1/250）
 #   {iso}                ISO 感度
 #   {exposure_bias}      露出補正（例: +0.3）
+#   {exposure_bias_text} 単位付きの露出補正。NX Studio で露出補正をかけて書き出した写真は、右に合計を付ける（例: +0.3EV (+1.3EV)）
+#   {exposure_total}     撮影時と現像の露出補正の合計（例: +1.3）。現像で補正していなければ空
 #   {exposure_mode}      露出モード（例: A、M）
 #   {white_balance}      ホワイトバランス
 #   {color_temperature}  色温度（例: (5500K)）
