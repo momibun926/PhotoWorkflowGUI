@@ -9,6 +9,8 @@ from typing import Optional, Sequence
 from PySide6.QtWidgets import QApplication
 
 from photoworkflow_gui import __version__
+from photoworkflow_gui.core.app_paths import is_frozen
+from photoworkflow_gui.core.first_run import create_config_if_missing
 from photoworkflow_gui.core.logging_config import DEFAULT_LOG_FILE, setup_logging
 
 APP_NAME = "PhotoWorkflow"
@@ -48,6 +50,22 @@ def _set_windows_app_id() -> None:
         logger.debug("AppUserModelID を設定できませんでした", exc_info=True)
 
 
+def _create_first_config() -> Optional[str]:
+    """ZIP 版をはじめて起動したとき、config.json を作る。ログ欄に出す案内の文を返す（作らなければ None）。"""
+    from PySide6.QtCore import QStandardPaths
+
+    pictures = QStandardPaths.writableLocation(QStandardPaths.StandardLocation.PicturesLocation)
+    try:
+        created = create_config_if_missing(Path(pictures) if pictures else Path.home() / "Pictures")
+    except (OSError, ValueError) as e:
+        logger.error("設定ファイルを作れませんでした: %s", e)
+        return None
+    if created is None:
+        return None
+    return ("はじめての起動なので、設定ファイルを作りました。各カードを開いて自分の写真のフォルダを選び、"
+            "上の「名前を付けて保存…」で保存すると、次から選び直さずに使えます。")
+
+
 def main(argv: Optional[Sequence[str]] = None) -> int:
     """GUI を起動し、ウィンドウが閉じられたら終了コードを返す。"""
     argv = list(argv) if argv is not None else sys.argv
@@ -77,6 +95,9 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     # 詳細（INFO 以上）は photo_organizer.log に、WARNING 以上はログ欄にも出す（CUI 版と同じ方針）
     setup_logging(DEFAULT_LOG_FILE, console_handler=QtLogHandler(window.sink))
     logger.info("PhotoWorkflow GUI v%s を起動", __version__)
+    welcome = _create_first_config() if is_frozen() and args.config is None else None
     window.load_config(args.config)
+    if welcome:
+        window.log_panel.add(welcome)
     window.show()
     return app.exec()

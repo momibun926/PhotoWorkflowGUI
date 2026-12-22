@@ -15,9 +15,10 @@ from pathlib import Path
 from typing import Optional
 
 from . import constants
+from .app_paths import DATA_DIR
 
-# main.py と同じフォルダの photo_organizer.log。どこから起動しても同じファイルにまとめる
-DEFAULT_LOG_FILE: Path = Path(__file__).resolve().parents[2] / "photo_organizer.log"
+# アプリのデータフォルダ（ソースから動かすときは main.py と同じフォルダ）の photo_organizer.log。どこから起動しても同じファイルにまとめる
+DEFAULT_LOG_FILE: Path = DATA_DIR / "photo_organizer.log"
 
 # 同じプロセスで2回呼ばれても、ハンドラを重複して登録しないためのフラグ
 _configured = False
@@ -135,6 +136,7 @@ def setup_logging(
 
     # サイズが max_bytes を超えたら photo_organizer.log.1, .2 ... に切り替え、
     # backup_count 個より古いものは削除する（ログファイルが際限なく大きくならないように）
+    Path(log_file).parent.mkdir(parents=True, exist_ok=True)
     file_handler = _SafeRotatingFileHandler(
         log_file, maxBytes=max_bytes, backupCount=backup_count, encoding="utf-8"
     )

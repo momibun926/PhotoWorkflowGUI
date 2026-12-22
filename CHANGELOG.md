@@ -2,6 +2,9 @@
 
 ## 未リリース
 
+- Python や ExifTool を入れなくても使える ZIP 版（Windows 10 / 11 の 64 ビット用）を作れるようにした。`PhotoWorkflow.exe`（画面）と `PhotoWorkflowCLI.exe`（コマンドライン）が入る。Releases で版を公開すると、GitHub Actions が作って添付する
+- ZIP 版では、`config.json`・保存した設定・ログを `%APPDATA%\PhotoWorkflow` に置き、はじめて起動したときに `config.json` を自動で作る（ソースから動かすときの場所は変わらない）
+- `config.json` の `external_tools.exiftool` に、`config.json` のあるフォルダかアプリのフォルダからの相対パスを書けるようにした
 - フレームの露出補正の右に、NX Studio の現像で加えた補正との合計を出すようにした（例: `0.0EV (+1.0EV)`）。補正の値は、RAW の保存先（`directories.base`）の撮影日のフォルダの下にある編集ファイル（`.nksc`）から読む。フレームの YAML では `{exposure_bias_text}` を使う（同梱のフレームは書き換え済み。自分で作ったフレームは `{exposure_bias}EV` を置き換える）
 - アプリのアイコンを新しい図にした。チャコールの地に、丸の中が写真になった黄色の地図ピン（写真と位置情報を表す）を、余白をほとんど取らずに大きく描いた。`app_icon.png`・`app_icon.ico`（16〜256px の7サイズ）は `app_icon.svg` から書き出し直した
 

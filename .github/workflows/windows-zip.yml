@@ -1,0 +1,94 @@
+# Python 不要の ZIP 版を Windows で作り、Python が見えない状態で動くか確かめる。
+#   - PR（関係するファイルを変えたとき）と手動実行: 実行結果のページの「Artifacts」から試せる
+#   - Releases で公開したとき: その Release に ZIP を添付する
+name: windows-zip
+
+on:
+  pull_request:
+    paths:
+      - "photoworkflow_gui/**"
+      - "tools/windows_zip/**"
+      - "frames/**"
+      - "fonts/**"
+      - "main.py"
+      - "config.example.json"
+      - "requirements.txt"
+      - "requirements-build.txt"
+      - ".github/workflows/windows-zip.yml"
+  workflow_dispatch:
+  release:
+    types: [published]
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: |
+            requirements.txt
+            requirements-build.txt
+
+      - name: パッケージを入れる
+        run: pip install -r requirements-build.txt
+
+      - name: ZIP を作る
+        run: python tools/windows_zip/build.py
+
+      # 確認用のパッケージは、ZIP に混ざらないように作った後で入れる
+      - name: 動くか確かめる
+        run: |
+          pip install pywinauto==0.6.9
+          python tools/windows_zip/smoke_test.py (Get-Item dist/*.zip).FullName --screens screens
+
+      - name: 確認したときの画面を保存する
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: screens
+          path: screens/
+          if-no-files-found: ignore
+          retention-days: 7
+
+      # ダウンロードすると GitHub が ZIP にするため、二重の ZIP にならないようにフォルダのまま渡す
+      - name: 試せるように保存する
+        uses: actions/upload-artifact@v4
+        with:
+          name: PhotoWorkflow-windows-x64
+          path: |
+            dist/
+            !dist/*.zip
+          retention-days: 14
+
+      - name: Release 用の ZIP を渡す
+        if: github.event_name == 'release'
+        uses: actions/upload-artifact@v4
+        with:
+          name: release-zip
+          path: dist/*.zip
+          compression-level: 0
+          retention-days: 1
+
+  attach:
+    if: github.event_name == 'release'
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: release-zip
+      - name: Release に添付する
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.event.release.tag_name }}
+        run: gh release upload "$TAG" ./*.zip --clobber --repo "$GITHUB_REPOSITORY"

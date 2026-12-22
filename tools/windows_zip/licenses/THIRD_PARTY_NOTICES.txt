@@ -1,0 +1,44 @@
+PhotoWorkflow（ZIP 版）に入っている第三者のソフトウェア
+
+PhotoWorkflow 本体は MIT License です（LICENSE.txt）。
+ZIP 版には次のソフトウェアが入っていて、それぞれのライセンスが適用されます。
+ライセンスの全文は、このフォルダと、下に書いた場所にあります。
+
+■ Qt 6 / Qt for Python（PySide6・Shiboken6） … LGPL version 3
+  Copyright (C) The Qt Company Ltd. and other contributors.
+  全文: LGPL-3.0.txt と GPL-3.0.txt（LGPL は GPL に条件を足した形のため、両方が必要です）
+  ソースコード: https://download.qt.io/official_releases/QtForPython/ と
+                https://download.qt.io/official_releases/qt/
+  変更は加えていません。_internal\PySide6 と _internal\shiboken6 に、別々のファイル（DLL）として
+  入っているので、互換性のある自分でビルドしたものに置き換えられます。そのための解析（リバースエンジニア
+  リング）も妨げません。
+  Qt に含まれる第三者のソフトウェア: https://doc.qt.io/qt-6/licenses-used-in-qt.html
+
+■ Qt WebEngine（地図の表示。Chromium を含む） … LGPL version 3 ほか
+  Copyright (C) The Qt Company Ltd. / The Chromium Authors
+  含まれるソフトウェアの一覧: https://doc.qt.io/qt-6/qtwebengine-licensing.html
+
+■ ExifTool … Perl と同じ条件（GNU GPL または Artistic License）
+  Copyright (C) Phil Harvey
+  https://exiftool.org/
+  変更は加えていません（exiftool(-k).exe の名前を exiftool.exe に変えただけです）。
+  全文とソースコード: exiftool\exiftool_files（LICENSE・exiftool.pl・lib）
+  同梱の Strawberry Perl のライセンス: exiftool\exiftool_files\Licenses_Strawberry_Perl.zip
+
+■ LibRaw（rawpy に含まれる） … LGPL version 2.1 または CDDL version 1.0
+  Copyright (C) LibRaw LLC
+  https://www.libraw.org/
+  全文: python-packages\rawpy-…
+
+■ Python … PSF License
+  Copyright (C) Python Software Foundation
+  全文: Python-LICENSE.txt
+
+■ Pillow・NumPy・PyYAML・PyExifTool・Send2Trash・pywin32・rawpy・PyInstaller（起動部分）など
+  全文: python-packages フォルダの、それぞれの名前のフォルダ
+
+■ フォント（fonts フォルダ） … SIL Open Font License 1.1
+  著作権の表示と全文: fonts\OFL.txt
+
+■ 地図のデータと表示（使うときにインターネットから読み込みます。ZIP には入っていません）
+  (C) OpenStreetMap contributors（https://www.openstreetmap.org/copyright）、Leaflet（BSD 2-Clause）

@@ -25,6 +25,21 @@
 - **フォルダの流れ**: 今の設定で、写真がどのフォルダからどこへ行くかを図で見られます（説明用）。
 - **フレームのプレビュー**: ファイルを作らずに、フレームを付けた見た目を確かめられます。
 
+## ZIP 版（Python の準備なしで使う）
+
+Python も ExifTool も入れずに使えます。Windows 10 / 11（64 ビット）用です。
+
+1. [Releases](https://github.com/momibun926/photoworkflowgui/releases) から `PhotoWorkflow-（版）-windows-x64.zip` をダウンロードする（ZIP がある版のみ）
+2. 右クリックの「すべて展開」で展開し、フォルダを好きな場所に置く
+3. `PhotoWorkflow.exe` をダブルクリックする
+4. カードを開いて自分の写真のフォルダを選び、「名前を付けて保存…」で保存する
+
+- 電子署名を付けていないため、はじめて起動するときに「Windows によって PC が保護されました」と出ることがあります。上の Releases からダウンロードしたものなら、「詳細情報」→「実行」で起動できます。
+- `config.json`・保存した設定・ログは `%APPDATA%\PhotoWorkflow` に入ります（`config.json` ははじめての起動で作られます）。新しい版のフォルダに入れ替えても残ります。`PhotoWorkflow.exe` の隣に `config.json` を置くと、そちらを使います。
+- コマンドラインで使うときは、`python -m photoworkflow_gui` の代わりに `PhotoWorkflowCLI.exe` を使います（例: `.\PhotoWorkflowCLI.exe run frame`）。
+
+ここから下の「動作環境」「インストール」「起動」は、ソースコードから動かすときの説明です。
+
 ## 動作環境
 
 - Windows
@@ -232,6 +247,19 @@ pytest
 
 画面は表示せずにテストします（`tests/conftest.py` で `QT_QPA_PLATFORM=offscreen` を設定）。
 
+## ZIP 版を作る
+
+GitHub の Releases で新しい版を公開すると、GitHub Actions（`.github/workflows/windows-zip.yml`）が ZIP を作り、動くか確かめてから、その Release に添付します。アプリに関係するファイルを変えた PR でも同じように作り、実行結果のページの「Artifacts」から試せます。
+
+自分の Windows で作るときは、新しい仮想環境で次を実行します（`dist` フォルダにできます）。
+
+```powershell
+pip install -r requirements-build.txt
+python tools\windows_zip\build.py
+```
+
+同梱する ExifTool の版は `tools/windows_zip/build.py` の先頭で決めています。
+
 ## フォルダ構成
 
 ```
@@ -280,9 +308,11 @@ PhotoWorkflowGUI/
 │                           custom_example.yaml はすべての設定値の説明付きの見本
 ├─ config.example.json      config.json の雛形
 ├─ tools/update_map_libs.py 地図ライブラリ（Leaflet など）の版を上げる
+├─ tools/windows_zip/       ZIP 版を作る（build.py）・動くか確かめる（smoke_test.py）・同梱する説明とライセンス
 ├─ tools/update_frame_references.py フレームの見た目の比較テストの見本画像を作り直す
 ├─ requirements.txt         実行に必要なパッケージ
 ├─ requirements-dev.txt     開発・テスト用のパッケージ
+├─ requirements-build.txt   ZIP 版を作るためのパッケージ
 └─ pyproject.toml           プロジェクト情報と pytest の設定
 ```
 

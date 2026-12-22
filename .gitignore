@@ -31,6 +31,7 @@ logos/*
 build/
 dist/
 *.spec
+!tools/windows_zip/photoworkflow.spec
 
 # エディタ（共有する設定ファイルだけ含める）
 .vscode/*
