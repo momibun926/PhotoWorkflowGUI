@@ -17,14 +17,10 @@ from types import SimpleNamespace
 from typing import IO, Any, Dict, List, Optional, Set
 
 from . import constants
+from .app_paths import APP_DIR, DATA_DIR  # 相対パスは、カレントディレクトリではなく APP_DIR を基準に解決する
 from .console import COLOR_MODES
 
 logger = logging.getLogger(__name__)
-
-#: アプリのフォルダ（main.py のある場所 = photoworkflow_gui/core の2つ上）。
-#: 相対パスはカレントディレクトリではなくここを基準に解決する
-#: （タスクスケジューラ等で別のフォルダから起動しても同じファイルを使うため）
-APP_DIR: Path = Path(__file__).resolve().parents[2]
 
 
 def resolve_relative_path(value: Any, base_dirs: List[Path]) -> Path:
@@ -133,7 +129,8 @@ class ConfigManager(_ConfigFile):
     def __init__(self, config_path: Optional[Path] = None):
         """
         Args:
-            config_path: 設定ファイルのパス。None ならアプリのフォルダ → カレントディレクトリの順に探す。
+            config_path: 設定ファイルのパス。None ならアプリのフォルダ → データフォルダ
+                （ZIP 版だけ。app_paths.DATA_DIR）→ カレントディレクトリの順に探す。
                 指定したパスが存在しない場合は FileNotFoundError（他の場所は探さない）
         """
         super().__init__(self._resolve_config_path(config_path))
@@ -152,7 +149,7 @@ class ConfigManager(_ConfigFile):
             return path
 
         # アプリのフォルダを優先し、どこから起動しても同じ config.json を使うようにする
-        search_paths = [APP_DIR / "config.json", Path.cwd() / "config.json"]
+        search_paths = list(dict.fromkeys(d / "config.json" for d in (APP_DIR, DATA_DIR, Path.cwd())))
         for path in search_paths:
             if path.is_file():
                 logger.info("設定ファイルを検出: %s", path)
@@ -229,15 +226,19 @@ class ConfigManager(_ConfigFile):
         """external_tools.<tool_key> を Path で返す。
 
         exiftool のパスは ExifToolClient がこのメソッドで取得する（パス解決を1か所にまとめるため）。
+        相対パスは、config.json のあるフォルダかアプリのフォルダにそのファイルがあればそれを使い、
+        無ければそのまま返す（"exiftool" とだけ書いて PATH から探せるように）。
 
         Raises:
             KeyError: キーが無い場合
         """
         try:
-            return Path(self.config["external_tools"][tool_key])
+            path = Path(self.config["external_tools"][tool_key])
         except KeyError as e:
             logger.error("外部ツール設定が見つかりません: %s", tool_key)
             raise KeyError(f"外部ツール設定が見つかりません: {tool_key}") from e
+        resolved = self.resolve_path(path)
+        return resolved if resolved.is_file() else path
 
     def get_copy_targets(self) -> List[Dict[str, str]]:
         """JPEG の追加コピー先（[{"name": 表示名, "path": パス}, ...]）を返す。0件もあり得る。
