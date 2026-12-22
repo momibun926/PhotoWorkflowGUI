@@ -74,7 +74,7 @@ blocks:
       - {text: "f{f_number}", font: regular, size: 0.017, color: sub}
       - {text: "{shutter}", font: regular, size: 0.017, color: sub}
       - {text: "ISO {iso}", font: regular, size: 0.017, color: sub}
-      - {text: "{exposure_bias}EV", font: regular, size: 0.017, color: sub}
+      - {text: "{exposure_bias_text}", font: regular, size: 0.017, color: sub}
 
   # 左下: 撮影設定
   - area: bottom
