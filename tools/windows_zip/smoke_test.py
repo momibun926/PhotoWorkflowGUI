@@ -1,7 +1,7 @@
 """作った ZIP を展開し、Python や ExifTool が入っていない PC と同じ条件で動くか確かめる（Windows 用）。
 
     pip install pywinauto Pillow
-    python tools/windows_zip/smoke_test.py dist/PhotoWorkflow-1.1.0-windows-x64.zip --screens 画像の保存先
+    python tools/windows_zip/smoke_test.py dist/PhotoWorkflow-1.2.0-windows-x64.zip --screens 画像の保存先
 
 このスクリプト自体は Python で動くが、アプリには Windows の標準の PATH だけを渡す。確かめること:
   1. はじめての起動で config.json ができ、画面が開く

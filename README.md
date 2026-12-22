@@ -4,7 +4,7 @@
 
 カメラから取り込んだ写真に位置情報を付け、RAW と JPEG を整理してコピーし、ブログ（note など）に載せるためのフレーム付き画像を作るまでを、1つのウィンドウで進められます。
 
-**バージョン 1.1.0**（変更履歴は [CHANGELOG.md](CHANGELOG.md)）
+**バージョン 1.2.0**（変更履歴は [CHANGELOG.md](CHANGELOG.md)）
 
 ## できること
 
@@ -29,7 +29,7 @@
 
 Python も ExifTool も入れずに使えます。Windows 10 / 11（64 ビット）用です。
 
-1. [Releases](https://github.com/momibun926/photoworkflowgui/releases) から `PhotoWorkflow-（版）-windows-x64.zip` をダウンロードする（ZIP がある版のみ）
+1. [Releases](https://github.com/momibun926/photoworkflowgui/releases) から `PhotoWorkflow-（版）-windows-x64.zip` をダウンロードする（1.2.0 以降）
 2. 右クリックの「すべて展開」で展開し、フォルダを好きな場所に置く
 3. `PhotoWorkflow.exe` をダブルクリックする
 4. カードを開いて自分の写真のフォルダを選び、「名前を付けて保存…」で保存する
