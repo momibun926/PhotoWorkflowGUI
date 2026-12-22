@@ -1,6 +1,6 @@
 # 変更履歴
 
-## 未リリース
+## 1.2.0（2026-12-22）
 
 - Python や ExifTool を入れなくても使える ZIP 版（Windows 10 / 11 の 64 ビット用）を作れるようにした。`PhotoWorkflow.exe`（画面）と `PhotoWorkflowCLI.exe`（コマンドライン）が入る。Releases で版を公開すると、GitHub Actions が作って添付する
 - ZIP 版では、`config.json`・保存した設定・ログを `%APPDATA%\PhotoWorkflow` に置き、はじめて起動したときに `config.json` を自動で作る（ソースから動かすときの場所は変わらない）
